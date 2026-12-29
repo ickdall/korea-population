@@ -136,6 +136,20 @@ def load_geo():
     return g, by_code, by_name
 
 
+def cur_prefix(c5):
+    """예전 시도 코드를 지금 코드로 바꾼 시군구 앞 4자리 (구가 있는 시 확인용)"""
+    return SIDO_REMAP.get(c5[:2], c5[:2]) + c5[2:4]
+
+
+def is_parent_code(adm, by_code, name=""):
+    """구가 있는 시(예: 포항시 -> 포항시 남구·북구)인지. 이름으로 판단"""
+    name = (name or "").strip()
+    if not name.endswith("시") or " " in name:
+        return False
+    sido = SIDO_REMAP.get(adm[:2], adm[:2])
+    return any(r["sido"] == sido and r["name"].startswith(name + " ") for r in by_code.values())
+
+
 def map_code(row, by_code, by_name):
     """API 행 -> 지도 시군구 코드(5자리). 맞는 지역이 없으면 None."""
     c5 = str(row.get("admmCd") or row.get("stdgCd") or "")[:5]
@@ -167,6 +181,8 @@ def main():
     have = set(store)
     refresh = set(sorted(have)[-REFRESH_MONTHS:]) if have else set()
     no_data = set((old or {}).get("no_data_months", []))
+    if os.environ.get("FORCE_ALL") == "1":  # 이미 받은 달도 모두 다시 받음
+        refresh = set(have)
     todo = [m for m in want if (m not in have and m not in no_data) or m in refresh]
     print(f"받을 달: {len(todo)}개 ({todo[0] if todo else '-'} ~ {todo[-1] if todo else '-'})")
 
@@ -216,7 +232,7 @@ def main():
                         cur_ok[ym].add(sido)
                     mcode = map_code(r, by_code, by_name)
                     adm = str(r.get("admmCd", ""))
-                    is_parent = adm[4] == "0" and any(c.startswith(adm[:4]) and c != adm[:5] for c in by_code)
+                    is_parent = is_parent_code(adm, by_code, r.get("sggNm"))
                     if mcode and not is_parent:
                         got[ym][mcode] = vals
                     else:
@@ -236,7 +252,7 @@ def main():
             for code, v in got[ym].items():
                 add(by_code[code]["sido"], v)
             for (c5, name), v in parents[ym].items():
-                if any(k.startswith(c5[:4]) for k in got[ym]):
+                if any(by_code[k]["name"].startswith((name or "").strip() + " ") and by_code[k]["sido"] == cur_prefix(c5)[:2] for k in got[ym]):
                     continue  # 구 자료가 있으면 중복
                 sd = SGG_REMAP[c5][:2] if c5 in SGG_REMAP else SIDO_REMAP.get(c5[:2], c5[:2])
                 add(sd, v)
@@ -272,7 +288,7 @@ def main():
                             ok.add(sido)
                             mcode = map_code(r, by_code, by_name)
                             adm = str(r.get("stdgCd", ""))
-                            is_parent = adm[4] == "0" and any(c.startswith(adm[:4]) and c != adm[:5] for c in by_code)
+                            is_parent = is_parent_code(adm, by_code, r.get("sggNm"))
                             b = age_buckets(r) if mcode and not is_parent else None
                             if b:
                                 got_age[mcode] = b

@@ -9,6 +9,10 @@ on:
         description: "처음 받을 달 (YYYYMM, 비우면 202001)"
         required: false
         default: ""
+      force_all:
+        description: "이미 받은 달도 모두 다시 받기"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -27,6 +31,7 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           BACKFILL_FROM: ${{ inputs.backfill_from }}
           TIME_LIMIT_MIN: "85"
+          FORCE_ALL: ${{ inputs.force_all && '1' || '' }}
         run: python3 scripts/collect.py
       - name: 저장
         run: |
