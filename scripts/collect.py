@@ -284,7 +284,17 @@ def main():
                     for code in [sido] + SIDO_OLD.get(sido, []):
                         if code != sido and sido in ok:
                             break
-                        for r in fetch_all(AGE_API, code, ym, ym):
+                        rows, err = None, None
+                        for wait in (0, 20, 60, 120):  # 끊기면 잠시 뒤 다시 요청
+                            time.sleep(wait)
+                            try:
+                                rows = fetch_all(AGE_API, code, ym, ym)
+                                break
+                            except ApiError as e:
+                                err = e
+                        if rows is None:
+                            raise err
+                        for r in rows:
                             ok.add(sido)
                             mcode = map_code(r, by_code, by_name)
                             adm = str(r.get("stdgCd", ""))
