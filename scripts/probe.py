@@ -32,15 +32,9 @@ def rows(tag, api, **p):
         print(" ", x.get("statsYm"), x.get("admmCd"), x.get("ctpvNm"), x.get("sggNm"), x.get("dongNm"), x.get("totNmprCnt"), x.get("hhCnt"))
     return it
 
-rows("hh lv2 경북 202610", "hh", admmCd="4700000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1")
-rows("hh lv2 경기 202610", "hh", admmCd="4100000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1")
-rows("hh lv2 전국 202610", "hh", admmCd="1000000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1")
-rows("hh lv2 경북 202601-202603", "hh", admmCd="4700000000", srchFrYm="202601", srchToYm="202603", lv="2", regSeCd="1", numOfRows="10")
-rows("hh lv2 경북 202611", "hh", admmCd="4700000000", srchFrYm="202611", srchToYm="202611", lv="2", regSeCd="1")
-rows("hh lv2 광주 202001", "hh", admmCd="2900000000", srchFrYm="202001", srchToYm="202001", lv="2", regSeCd="1")
-rows("hh lv2 전남광주 202610", "hh", admmCd="1200000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1")
-rows("hh lv3 포항 202610", "hh", admmCd="4711000000", srchFrYm="202610", srchToYm="202610", lv="3", regSeCd="1")
-rows("hh regSeCd2 경북", "hh", admmCd="4700000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="2", numOfRows="5")
-rows("age lv2 경북 202610", "age", admmCd="4700000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1", numOfRows="3")
-t, _ = call("age", admmCd="4700000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1", numOfRows="1")
-print("age raw:", t[:1500])
+import sys
+for tag,cd,fr,to in [("서울 2020 1-3","11","202001","202003"),("서울 2016","11","201601","201601"),("서울 2010","11","201001","201001"),
+  ("광주29 2025-06","29","202506","202506"),("광주29 2026-06","29","202606","202606"),("전남광주12 2025-06","12","202506","202506"),
+  ("전남광주12 2026-06","12","202606","202606"),("전남광주12 2026-07","12","202607","202607"),("강원42 2020","42","202001","202001"),("강원51 2020","51","202001","202001"),
+  ("전북45 2023","45","202301","202301"),("전북52 2023","52","202301","202301"),("경기 2023 부천","41","202301","202301"),("서울 4개월","11","202601","202604")]:
+    it=rows(tag,"hh",admmCd=cd+"00000000",srchFrYm=fr,srchToYm=to,lv="2",regSeCd="1",numOfRows="3")

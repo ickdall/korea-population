@@ -188,8 +188,8 @@ const METRICS=[
   {id:'tot',name:'총인구',unit:'명',kind:'seq',val:(s)=>s?s[0]:null,fmt:fmtInt},
   {id:'dens',name:'인구밀도',unit:'명/㎢',kind:'seq',val:(s,a)=>s&&a?s[0]/a:null,fmt:v=>fmtInt(v)+'명/㎢'},
   {id:'yoy',name:'전년 대비 증감률',unit:'%',kind:'div',val:(s,a,p)=>s&&p&&p[0]?(s[0]/p[0]-1)*100:null,fmt:v=>fmtSigned(v)},
-  {id:'a65',name:'65세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
-  {id:'a0',name:'0~14세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
+  {id:'a65',name:'65세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
+  {id:'a0',name:'0~14세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[3]!=null?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'sex',name:'성비',unit:'',kind:'seq',val:s=>s&&s[2]?s[1]/s[2]*100:null,fmt:v=>v==null?'–':v.toFixed(1)+' (여 100명당 남)'},
   {id:'pph',name:'세대당 인구',unit:'명',kind:'seq',val:s=>s&&s[5]?s[0]/s[5]:null,fmt:v=>v==null?'–':v.toFixed(2)+'명'},
 ];
@@ -223,10 +223,21 @@ function writeHash(){
 // 기간 내 특정 월의 합계 배열
 function rowAt(code,mi){const s=POP.series[code];return s&&mi>=0&&s[mi]?s[mi]:null}
 function sumRows(codes,mi){
-  let out=[0,0,0,0,0,0],n=0,hhOk=true;
-  for(const c of codes){const r=rowAt(c,mi);if(!r)continue;n++;for(let i=0;i<5;i++)out[i]+=r[i]||0;if(r[5]==null)hhOk=false;else out[5]+=r[5]}
-  // 일부 지역 자료가 빠진 달은 합계를 내지 않음(합계가 갑자기 튀는 것 방지)
-  if(!n||(codes.length>1&&n<codes.length*0.97))return null;if(!hhOk)out[5]=null;return out;
+  // 값이 하나라도 빠진 항목은 null (예: 연령 자료가 없는 달)
+  let out=[0,0,0,0,0,0],ok=[1,1,1,1,1,1],n=0;
+  for(const c of codes){const r=rowAt(c,mi);if(!r){ok=[0,0,0,0,0,0];continue}n++;for(let i=0;i<6;i++){if(r[i]==null)ok[i]=0;else out[i]+=r[i]}}
+  if(!n||!ok[0])return null;
+  return out.map((v,i)=>ok[i]?v:null);
+}
+// 전국·시도 합계: 수집기가 만든 시도 합계를 쓰고(구가 생기기 전 자료 포함), 연령 항목은 시군구 합으로 채움
+function scopeRow(mi){
+  if(state.sel)return rowAt(state.sel,mi);
+  const SS=POP.sido_series||{},list=state.sido?[state.sido]:Object.keys(SS);
+  let out=[0,0,0,null,null,0],any=false;
+  for(const sd of list){const r=SS[sd]&&SS[sd][mi];if(!r)return sumRows(scopeCodes(),mi);any=true;for(const i of [0,1,2,5])out[i]=r[i]==null||out[i]==null?null:out[i]+r[i]}
+  if(!any)return sumRows(scopeCodes(),mi);
+  const reg=sumRows(scopeCodes(),mi);if(reg){out[3]=reg[3];out[4]=reg[4]}
+  return out;
 }
 function scopeCodes(){
   if(state.sel)return [state.sel];
@@ -343,26 +354,27 @@ function scopeName(){
   return state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국';
 }
 function renderTiles(){
-  const codes=scopeCodes(),mi=monthIdx[state.month],s=sumRows(codes,mi),p=mi>=12?sumRows(codes,mi-12):null,pm=mi>=1?sumRows(codes,mi-1):null;
+  const mi=monthIdx[state.month],s=scopeRow(mi),p=mi>=12?scopeRow(mi-12):null,pm=mi>=1?scopeRow(mi-1):null;
   const t=[];
   const d=(a,b)=>a&&b&&b[0]?(a[0]/b[0]-1)*100:null;
   const dy=d(s,p),dm=d(s,pm);
   const cls=v=>v==null?'':v>0?'up':v<0?'down':'';
   t.push({lab:`총인구 · ${scopeName()}`,val:s?fmtInt(s[0])+'명':'–',delta:`<span class="${cls(dm)}">전월 대비 ${fmtSigned(dm)}</span>`});
   t.push({lab:'전년 같은 달 대비',val:fmtSigned(dy),delta:p&&s?`${(s[0]-p[0]>=0?'+':'−')+fmtInt(Math.abs(s[0]-p[0]))}명`:'1년 전 데이터 없음'});
-  t.push({lab:'65세 이상 비율',val:s?fmtPct(s[4]/s[0]*100):'–',delta:s&&p?`1년 전 ${fmtPct(p[4]/p[0]*100)}`:''});
+  const r65=x=>x&&x[4]!=null?x[4]/x[0]*100:null;
+  t.push({lab:'65세 이상 비율',val:fmtPct(r65(s)),delta:r65(p)!=null?`1년 전 ${fmtPct(r65(p))}`:(r65(s)==null?'연령 자료가 있는 달만 나와요':'')});
   t.push({lab:'세대수',val:s&&s[5]!=null?fmtInt(s[5]):'–',delta:s&&s[5]?`세대당 ${(s[0]/s[5]).toFixed(2)}명`:''});
   $('#tiles').innerHTML=t.map(x=>`<div class="card tile"><div class="lab">${x.lab}</div><div class="val">${x.val}</div><div class="delta">${x.delta}</div></div>`).join('');
 }
 function renderDetail(){
-  const codes=scopeCodes(),mi=monthIdx[state.month],s=sumRows(codes,mi),a=areaOf(codes);
+  const codes=scopeCodes(),mi=monthIdx[state.month],s=scopeRow(mi),a=areaOf(codes);
   $('#selName').textContent=scopeName();
   $('#clearSel').hidden=!state.sel;
   $('#selSub').textContent=`${ymLabel(state.month)} 기준`+(state.sel?'':` · 시군구 ${codes.length}곳 합계`);
   const rows=[
     ['총인구',s?fmtInt(s[0])+'명':'–'],['남자 / 여자',s?`${fmtInt(s[1])} / ${fmtInt(s[2])}`:'–'],
     ['면적',a?a.toLocaleString('ko-KR',{maximumFractionDigits:1})+'㎢':'–'],['인구밀도',s&&a?fmtInt(s[0]/a)+'명/㎢':'–'],
-    ['0~14세 비율',s?fmtPct(s[3]/s[0]*100):'–'],['65세 이상 비율',s?fmtPct(s[4]/s[0]*100):'–'],
+    ['0~14세 비율',s&&s[3]!=null?fmtPct(s[3]/s[0]*100):'–'],['65세 이상 비율',s&&s[4]!=null?fmtPct(s[4]/s[0]*100):'–'],
   ];
   $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table>`;
   renderPyramid(codes);renderTrend(codes);
@@ -399,7 +411,7 @@ function niceTicks(lo,hi,n=4){
 }
 function renderTrend(codes){
   const box=$('#trend'),pts=[];
-  POP.months.forEach((ym,i)=>{const s=codes.length===1?rowAt(codes[0],i):sumRows(codes,i);if(s)pts.push({ym,i,v:s[0]})});
+  POP.months.forEach((ym,i)=>{const s=scopeRow(i);if(s)pts.push({ym,i,v:s[0]})});
   $('#trendSub').textContent=`${scopeName()} · 총인구, 매월`;
   if(pts.length<2){box.innerHTML='<p class="note">추이를 그릴 만큼 데이터가 쌓이지 않았어요.</p>';return}
   const W=box.clientWidth||420,H=200,ml=52,mr=12,mt=10,mb=24;
@@ -442,7 +454,7 @@ function renderTable(vals){
   const q=state.q.trim();
   const rows=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&(!q||(r.sidonm+' '+r.name).includes(q))).map(r=>{
     const s=rowAt(r.code,mi),p=mi>=12?rowAt(r.code,mi-12):null;
-    return{code:r.code,sido:r.sidonm,name:r.name,tot:s?s[0]:null,yoy:s&&p&&p[0]?(s[0]/p[0]-1)*100:null,a65:s&&s[0]?s[4]/s[0]*100:null,v:vals[r.code]};
+    return{code:r.code,sido:r.sidonm,name:r.name,tot:s?s[0]:null,yoy:s&&p&&p[0]?(s[0]/p[0]-1)*100:null,a65:s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,v:vals[r.code]};
   });
   const k=cols.some(c=>c.k===state.sortKey)?state.sortKey:'tot';
   rows.sort((a,b)=>{const x=a[k],y=b[k];if(x==null)return 1;if(y==null)return -1;const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return state.sortAsc?c:-c});
