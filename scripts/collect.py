@@ -173,12 +173,16 @@ def main():
     errors, unmatched = [], {}
     chunks = [todo[i:i + CHUNK] for i in range(0, len(todo), CHUNK)]
     # 최근 달부터 받아서, 시간이 모자라도 최신 자료는 먼저 저장되게 함
-    for months in reversed(chunks):
+    # 서버가 불안정해 실패한 구간은 맨 뒤에 한 번 더 시도
+    queue = [(m, 0) for m in reversed(chunks)]
+    while queue:
+        months, attempt = queue.pop(0)
         if (time.time() - STARTED) / 60 > TIME_LIMIT_MIN:
             errors.append("시간 제한으로 중단 (남은 달은 다음 실행에서 받음)")
             print("  !", errors[-1])
             break
         fr, to = months[0], months[-1]
+        err_before = len(errors)
         got = {m: {} for m in months}
         parents = {m: {} for m in months}
         ok_sido = {m: set() for m in months}
@@ -187,10 +191,16 @@ def main():
             for code in [sido] + SIDO_OLD.get(sido, []):
                 if code != sido and all(sido in cur_ok[m] for m in months):
                     break  # 지금 코드로 모두 받았으면 예전 코드는 조회 안 함
-                try:
-                    rows = fetch_all(HH_API, code, fr, to)
-                except ApiError as e:
-                    errors.append(f"인구 {code} {fr}-{to}: {e}")
+                rows, err = None, None
+                for wait in (0, 20, 60):  # 실패한 시도만 잠시 뒤 다시 요청
+                    time.sleep(wait)
+                    try:
+                        rows = fetch_all(HH_API, code, fr, to)
+                        break
+                    except ApiError as e:
+                        err = e
+                if rows is None:
+                    errors.append(f"인구 {code} {fr}-{to}: {err}")
                     print("  !", errors[-1])
                     continue
                 for r in rows:
@@ -238,6 +248,10 @@ def main():
         for ym in months:
             if not ok_sido[ym] and ym < recent and not any(f" {fr}-{to}:" in e for e in errors):
                 no_data.add(ym)
+        failed = len(errors) > err_before and len(saved) < len(months)
+        if failed and attempt == 0:
+            queue.append(([m for m in months if m not in saved], 1))
+            del errors[err_before:]  # 다시 시도하므로 오류로 세지 않음
         print(f"  {fr}~{to}: 저장 {len(saved)}개월 ({sum(len(got[m]) for m in saved)}행)")
 
     # 성·연령: 최신 달(피라미드)과 1년 전 같은 달(비교용)
