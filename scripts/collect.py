@@ -304,6 +304,18 @@ def main():
                 age_note = f"연령 API 건너뜀: {e}"
                 print("  !", age_note)
 
+    # 연령을 이번에 못 받은 달은 이전 파일의 값을 그대로 둠 (재수집 중 API 실패 대비)
+    if old:
+        om = [m.replace("-", "") for m in old.get("months", [])]
+        for ym, rows in store.items():
+            if ym not in om:
+                continue
+            j = om.index(ym)
+            for c, v in rows.items():
+                ov = (old.get("series", {}).get(c) or [None] * len(om))[j]
+                if ov and v[3] is None and v[4] is None and ov[3] is not None:
+                    v[3], v[4] = ov[3], ov[4]
+
     if unmatched:
         print("  지도와 맞지 않는 지역:", ", ".join(sorted(unmatched))[:800])
 
