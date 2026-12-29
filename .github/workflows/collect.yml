@@ -1,0 +1,42 @@
+name: 인구 수집
+on:
+  schedule:
+    # 매일 03:17(한국 시간). 새 달 자료는 보통 다음 달 초에 올라와요.
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill_from:
+        description: "처음 받을 달 (YYYYMM, 비우면 202001)"
+        required: false
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 인구 자료 받기
+        id: collect
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          BACKFILL_FROM: ${{ inputs.backfill_from }}
+        run: python3 scripts/collect.py
+      - name: 저장
+        run: |
+          if git diff --quiet -- data/; then echo "바뀐 데이터 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git commit -m "data: 인구 자료 갱신 ($(python3 -c "import json;print(json.load(open('data/population.json'))['latest'])"))"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+      - name: 수집 오류 확인
+        if: steps.collect.outcome == 'failure'
+        run: |
+          echo "::error::수집 중 오류가 있었어요. '인구 자료 받기' 단계 로그를 확인하세요."
+          exit 1
