@@ -344,7 +344,7 @@ function paintMap(){
   for(const b of sc.bins){const d=document.createElement('div');d.className='sw';d.innerHTML=`<i style="background:${b.c}"></i><span>${b.label}</span>`;lg.appendChild(d)}
   const nd=document.createElement('div');nd.className='sw nd';nd.innerHTML='<i></i><span>데이터 없음</span>';lg.appendChild(nd);
   $('#mapTitle').textContent=`${m.name} 지도`;
-  $('#mapSub').textContent=`${ymLabel(state.month)} 기준 · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} ${m.kind==='div'?'· 빨강=감소, 파랑=증가':'· 진할수록 높음 (7구간, 분위수)'}`;
+  $('#mapSub').textContent=`${ymLabel(state.month)} 기준 · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} ${m.kind==='div'?'· 빨강=감소, 파랑=증가':'· 7구간(분위수), 색은 아래 범례 참고'}`;
   return vals;
 }
 
