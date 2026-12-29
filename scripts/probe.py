@@ -32,9 +32,11 @@ def rows(tag, api, **p):
         print(" ", x.get("statsYm"), x.get("admmCd"), x.get("ctpvNm"), x.get("sggNm"), x.get("dongNm"), x.get("totNmprCnt"), x.get("hhCnt"))
     return it
 
-for i in range(3):
-    t, dt = call("age", admmCd="4700000000", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1", numOfRows="2")
-    print(f"\n===== age 시도 {i+1} {dt:.1f}s")
-    print(t[:2500])
-    if not t.startswith("ERR"): break
-    time.sleep(10)
+APIS["stdg"] = "https://apis.data.go.kr/1741000/stdgSexdAgePpltn/selectStdgSexdAgePpltn"
+for tag, params in [("stdg admmCd", dict(admmCd="4700000000")), ("stdg stdgCd", dict(stdgCd="4700000000"))]:
+    for i in range(3):
+        t, dt = call("stdg", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1", numOfRows="2", **params)
+        print(f"\n===== {tag} {i+1} {dt:.1f}s")
+        print(t[:3000])
+        if not t.startswith("ERR"): break
+        time.sleep(8)
