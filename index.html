@@ -486,7 +486,10 @@ async function init(){
   if(state.sel&&!regionsBy[state.sel])state.sel=null;
   if(state.sido&&!GEO.sido.some(s=>s.code===state.sido))state.sido='';
   $('#meta').innerHTML=`${ymLabel(POP.latest)} 주민등록 인구 기준 · 시군구 ${GEO.regions.length}곳 · 매월 자동 갱신 · 마지막 갱신 ${POP.updated_at}`;
-  $('#metric').innerHTML=METRICS.map(m=>`<button type="button" data-m="${m.id}">${m.name}</button>`).join('');
+  // 자료가 없는 지표(예: 연령 API 승인 전의 연령 비율)는 숨김
+  const li=monthIdx[POP.latest],has=m=>GEO.regions.some(r=>{const s=rowAt(r.code,li),p=li>=12?rowAt(r.code,li-12):null;const v=m.val(s,r.area,p);return v!=null&&isFinite(v)});
+  const avail=METRICS.filter(has);if(!avail.some(m=>m.id===state.metric))state.metric='tot';
+  $('#metric').innerHTML=avail.map(m=>`<button type="button" data-m="${m.id}">${m.name}</button>`).join('');
   $('#metric').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.metric=b.dataset.m;state.sortKey='v';state.sortAsc=false;render()});
   $('#month').innerHTML=POP.months.slice().reverse().map(m=>`<option value="${m}">${ymLabel(m)}</option>`).join('');$('#month').value=state.month;
   $('#month').onchange=e=>{state.month=e.target.value;render()};
