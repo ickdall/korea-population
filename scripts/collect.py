@@ -29,9 +29,13 @@ REFRESH_MONTHS = int(os.environ.get("REFRESH_MONTHS", "2") or 2)
 HH_API = "https://apis.data.go.kr/1741000/admmPpltnHhStus/selectAdmmPpltnHhStus"
 AGE_API = "https://apis.data.go.kr/1741000/admmSexdAgePpltn/selectAdmmSexdAgePpltn"
 
-# 시도 코드: 지금 코드와 예전 코드(통합·개편 전)를 모두 조회
-SIDO_CODES = ["11", "26", "27", "28", "29", "30", "31", "36", "41", "42", "43",
-              "44", "45", "46", "47", "48", "50", "51", "52", "12"]
+# 지금 시도 코드. 자료가 없으면 예전 코드(통합·개편 전)로 다시 조회
+SIDO_CODES = ["11", "26", "27", "28", "30", "31", "36", "41", "43", "44",
+              "47", "48", "50", "51", "52", "12"]
+SIDO_OLD = {"12": ["29", "46"], "51": ["42"], "52": ["45"]}
+CHUNK = 3            # API가 한 번에 허용하는 최대 기간(개월)
+TIME_LIMIT_MIN = float(os.environ.get("TIME_LIMIT_MIN", "45") or 45)
+STARTED = time.time()
 # 예전 시도 코드 -> 지금 시도 코드
 SIDO_REMAP = {"29": "12", "46": "12", "42": "51", "45": "52"}
 # 시도를 옮긴 시군구 (예전 코드 -> 지금 코드)
@@ -58,13 +62,13 @@ def ym_range(a, b):
     return out
 
 
-def call(api, tries=4, **params):
+def call(api, tries=3, **params):
     q = {"serviceKey": KEY, "type": "JSON", **params}
     url = api + "?" + urllib.parse.urlencode(q)
     last = None
     for i in range(tries):
         try:
-            with urllib.request.urlopen(url, timeout=90) as r:
+            with urllib.request.urlopen(url, timeout=40) as r:
                 text = r.read().decode("utf-8", "replace")
             d = json.loads(text)
             resp = d.get("Response") or d.get("response") or {}
@@ -80,14 +84,13 @@ def call(api, tries=4, **params):
                 items = [items]
             return int(head.get("totalCount") or 0), items
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                raise ApiError(f"HTTP {e.code} (키 미등록 또는 활용신청 미승인)")
-            last = f"HTTP {e.code}"
+            # 403은 활용신청 미승인일 때도, 게이트웨이가 불안정할 때도 나와서 다시 시도함
+            last = f"HTTP {e.code}" + (" (활용신청 미승인일 수 있음)" if e.code in (401, 403) else "")
         except ApiError:
             raise
         except Exception as e:  # 연결 끊김, 시간 초과 등
             last = str(e)
-        time.sleep(3 * (i + 1))
+        time.sleep(5 * (i + 1))
     raise ApiError(f"재시도 실패: {last}")
 
 
@@ -177,65 +180,79 @@ def main():
     want = ym_range(BACKFILL_FROM, last_possible)
     have = set(store)
     refresh = set(sorted(have)[-REFRESH_MONTHS:]) if have else set()
-    todo = [m for m in want if m not in have or m in refresh]
+    no_data = set((old or {}).get("no_data_months", []))
+    todo = [m for m in want if (m not in have and m not in no_data) or m in refresh]
     print(f"받을 달: {len(todo)}개 ({todo[0] if todo else '-'} ~ {todo[-1] if todo else '-'})")
 
     errors, unmatched = [], {}
-    # 연도별로 묶어 한 번에 조회 (시도 x 연도)
-    by_year = {}
-    for m in todo:
-        by_year.setdefault(m[:4], []).append(m)
-    for year, months in sorted(by_year.items()):
+    chunks = [todo[i:i + CHUNK] for i in range(0, len(todo), CHUNK)]
+    # 최근 달부터 받아서, 시간이 모자라도 최신 자료는 먼저 저장되게 함
+    for months in reversed(chunks):
+        if (time.time() - STARTED) / 60 > TIME_LIMIT_MIN:
+            errors.append("시간 제한으로 중단 (남은 달은 다음 실행에서 받음)")
+            print("  !", errors[-1])
+            break
         fr, to = months[0], months[-1]
         got = {m: {} for m in months}
-        sido_tot = {m: {} for m in months}
         parents = {m: {} for m in months}
+        ok_sido = {m: set() for m in months}
+        cur_ok = {m: set() for m in months}
         for sido in SIDO_CODES:
-            try:
-                rows = fetch_all(HH_API, sido, fr, to)
-            except ApiError as e:
-                errors.append(f"인구 {sido} {fr}-{to}: {e}")
-                print("  !", errors[-1])
-                continue
-            for r in rows:
-                ym = str(r.get("statsYm"))
-                if ym not in got:
+            for code in [sido] + SIDO_OLD.get(sido, []):
+                if code != sido and all(sido in cur_ok[m] for m in months):
+                    break  # 지금 코드로 모두 받았으면 예전 코드는 조회 안 함
+                try:
+                    rows = fetch_all(HH_API, code, fr, to)
+                except ApiError as e:
+                    errors.append(f"인구 {code} {fr}-{to}: {e}")
+                    print("  !", errors[-1])
                     continue
-                vals = [num(r.get("totNmprCnt")), num(r.get("maleNmprCnt")),
-                        num(r.get("femlNmprCnt")), None, None, num(r.get("hhCnt"))]
-                if vals[0] is None:
-                    continue
-                code = map_code(r, by_code, by_name)
-                adm = str(r.get("admmCd", ""))
-                is_parent = adm[4] == "0" and any(c.startswith(adm[:4]) and c != adm[:5] for c in by_code)
-                if code and not is_parent:
-                    got[ym][code] = vals
-                elif is_parent or not code:
-                    parents[ym][(adm[:5], r.get("sggNm"))] = vals
-                    if not code and not is_parent:
-                        unmatched[f"{adm[:5]} {r.get('ctpvNm')} {r.get('sggNm')}"] = ym
-        # 시도 합계: 구가 있는 시는 구 합계, 구 자료가 없는 달은 시 자료로 대신함
+                for r in rows:
+                    ym = str(r.get("statsYm"))
+                    if ym not in got:
+                        continue
+                    vals = [num(r.get("totNmprCnt")), num(r.get("maleNmprCnt")),
+                            num(r.get("femlNmprCnt")), None, None, num(r.get("hhCnt"))]
+                    if vals[0] is None:
+                        continue
+                    ok_sido[ym].add(sido)
+                    if code == sido:
+                        cur_ok[ym].add(sido)
+                    mcode = map_code(r, by_code, by_name)
+                    adm = str(r.get("admmCd", ""))
+                    is_parent = adm[4] == "0" and any(c.startswith(adm[:4]) and c != adm[:5] for c in by_code)
+                    if mcode and not is_parent:
+                        got[ym][mcode] = vals
+                    else:
+                        parents[ym][(adm[:5], r.get("sggNm"))] = vals
+                        if not mcode and not is_parent:
+                            unmatched[f"{adm[:5]} {r.get('ctpvNm')} {r.get('sggNm')}"] = ym
+        saved = []
         for ym in months:
-            if not got[ym]:
+            # 시도가 하나라도 빠진 달은 저장하지 않고 다음에 다시 받음
+            if len(ok_sido[ym]) < len(SIDO_CODES):
                 continue
             tot = {}
-            for code, v in got[ym].items():
-                s = by_code[code]["sido"]
-                tot.setdefault(s, [0, 0, 0, None, None, 0])
+            def add(sd, v):
+                tot.setdefault(sd, [0, 0, 0, None, None, 0])
                 for i in (0, 1, 2, 5):
-                    tot[s][i] += v[i] or 0
+                    tot[sd][i] = None if tot[sd][i] is None or v[i] is None else tot[sd][i] + v[i]
+            for code, v in got[ym].items():
+                add(by_code[code]["sido"], v)
             for (c5, name), v in parents[ym].items():
                 if any(k.startswith(c5[:4]) for k in got[ym]):
                     continue  # 구 자료가 있으면 중복
-                s = SIDO_REMAP.get(c5[:2], c5[:2])
-                if c5 in SGG_REMAP:
-                    s = SGG_REMAP[c5][:2]
-                tot.setdefault(s, [0, 0, 0, None, None, 0])
-                for i in (0, 1, 2, 5):
-                    tot[s][i] += v[i] or 0
+                sd = SGG_REMAP[c5][:2] if c5 in SGG_REMAP else SIDO_REMAP.get(c5[:2], c5[:2])
+                add(sd, v)
             store[ym] = got[ym]
             sido_store[ym] = tot
-        print(f"  {year}: {sum(len(got[m]) for m in months)}행")
+            saved.append(ym)
+        # 어느 시도에서도 자료가 없던 달(API 제공 범위 밖)은 기록해 두고 다음부터 건너뜀
+        recent = ym_add(last_possible, -2)
+        for ym in months:
+            if not ok_sido[ym] and ym < recent and not any(f" {fr}-{to}:" in e for e in errors):
+                no_data.add(ym)
+        print(f"  {fr}~{to}: 저장 {len(saved)}개월 ({sum(len(got[m]) for m in saved)}행)")
 
     # 성·연령 (최신 달) — 승인 전이면 건너뜀
     months_all = sorted(store)
@@ -288,6 +305,7 @@ def main():
         "ages": ages,
         "ages_month": ages_month,
         "notes": [n for n in [age_note] if n],
+        "no_data_months": sorted(no_data),
     }
     new_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if old:
