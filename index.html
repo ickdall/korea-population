@@ -188,8 +188,8 @@ const METRICS=[
   {id:'tot',name:'총인구',unit:'명',kind:'seq',val:(s)=>s?s[0]:null,fmt:fmtInt},
   {id:'dens',name:'인구밀도',unit:'명/㎢',kind:'seq',val:(s,a)=>s&&a?s[0]/a:null,fmt:v=>fmtInt(v)+'명/㎢'},
   {id:'yoy',name:'전년 대비 증감률',unit:'%',kind:'div',val:(s,a,p)=>s&&p&&p[0]?(s[0]/p[0]-1)*100:null,fmt:v=>fmtSigned(v)},
-  {id:'a65',name:'65세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
-  {id:'a0',name:'0~14세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[3]!=null?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
+  {id:'a65',name:'60세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
+  {id:'a0',name:'0~19세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[3]!=null?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'sex',name:'성비',unit:'',kind:'seq',val:s=>s&&s[2]?s[1]/s[2]*100:null,fmt:v=>v==null?'–':v.toFixed(1)+' (여 100명당 남)'},
   {id:'pph',name:'세대당 인구',unit:'명',kind:'seq',val:s=>s&&s[5]?s[0]/s[5]:null,fmt:v=>v==null?'–':v.toFixed(2)+'명'},
 ];
@@ -362,7 +362,7 @@ function renderTiles(){
   t.push({lab:`총인구 · ${scopeName()}`,val:s?fmtInt(s[0])+'명':'–',delta:`<span class="${cls(dm)}">전월 대비 ${fmtSigned(dm)}</span>`});
   t.push({lab:'전년 같은 달 대비',val:fmtSigned(dy),delta:p&&s?`${(s[0]-p[0]>=0?'+':'−')+fmtInt(Math.abs(s[0]-p[0]))}명`:'1년 전 데이터 없음'});
   const r65=x=>x&&x[4]!=null?x[4]/x[0]*100:null;
-  t.push({lab:'65세 이상 비율',val:fmtPct(r65(s)),delta:r65(p)!=null?`1년 전 ${fmtPct(r65(p))}`:(r65(s)==null?'연령 자료가 있는 달만 나와요':'')});
+  t.push({lab:'60세 이상 비율',val:fmtPct(r65(s)),delta:r65(p)!=null?`1년 전 ${fmtPct(r65(p))}`:(r65(s)==null?'연령 자료가 있는 달만 나와요':'')});
   t.push({lab:'세대수',val:s&&s[5]!=null?fmtInt(s[5]):'–',delta:s&&s[5]?`세대당 ${(s[0]/s[5]).toFixed(2)}명`:''});
   $('#tiles').innerHTML=t.map(x=>`<div class="card tile"><div class="lab">${x.lab}</div><div class="val">${x.val}</div><div class="delta">${x.delta}</div></div>`).join('');
 }
@@ -374,7 +374,7 @@ function renderDetail(){
   const rows=[
     ['총인구',s?fmtInt(s[0])+'명':'–'],['남자 / 여자',s?`${fmtInt(s[1])} / ${fmtInt(s[2])}`:'–'],
     ['면적',a?a.toLocaleString('ko-KR',{maximumFractionDigits:1})+'㎢':'–'],['인구밀도',s&&a?fmtInt(s[0]/a)+'명/㎢':'–'],
-    ['0~14세 비율',s&&s[3]!=null?fmtPct(s[3]/s[0]*100):'–'],['65세 이상 비율',s&&s[4]!=null?fmtPct(s[4]/s[0]*100):'–'],
+    ['0~19세 비율',s&&s[3]!=null?fmtPct(s[3]/s[0]*100):'–'],['60세 이상 비율',s&&s[4]!=null?fmtPct(s[4]/s[0]*100):'–'],
   ];
   $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table>`;
   renderPyramid(codes);renderTrend(codes);
@@ -449,7 +449,7 @@ function renderRank(vals){
 }
 function renderTable(vals){
   const m=metric(),mi=monthIdx[state.month];
-  const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'tot',t:'총인구'},{k:'yoy',t:'전년 대비'},{k:'a65',t:'65세+'},{k:'v',t:m.name}];
+  const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'tot',t:'총인구'},{k:'yoy',t:'전년 대비'},{k:'a65',t:'60세+'},{k:'v',t:m.name}];
   if(['tot','yoy','a65'].includes(m.id))cols.pop();
   const q=state.q.trim();
   const rows=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&(!q||(r.sidonm+' '+r.name).includes(q))).map(r=>{

@@ -1,7 +1,7 @@
 """행정안전부 주민등록 인구(공공데이터포털 API)를 시군구 단위로 모아 data/population.json에 저장.
 
 - 인구·세대: apis.data.go.kr/1741000/admmPpltnHhStus (필수)
-- 성·연령:   apis.data.go.kr/1741000/admmSexdAgePpltn (승인 전이면 건너뜀)
+- 성·연령:   apis.data.go.kr/1741000/stdgSexdAgePpltn (법정동 기준, 10세 단위. 시군구 합계는 행정동 기준과 같음)
 
 환경 변수
   DATA_GO_KR_KEY   공공데이터포털 일반 인증키 (Encoding/Decoding 모두 가능)
@@ -27,7 +27,7 @@ BACKFILL_FROM = os.environ.get("BACKFILL_FROM", "").strip() or "202001"
 REFRESH_MONTHS = int(os.environ.get("REFRESH_MONTHS", "2") or 2)
 
 HH_API = "https://apis.data.go.kr/1741000/admmPpltnHhStus/selectAdmmPpltnHhStus"
-AGE_API = "https://apis.data.go.kr/1741000/admmSexdAgePpltn/selectAdmmSexdAgePpltn"
+AGE_API = "https://apis.data.go.kr/1741000/stdgSexdAgePpltn/selectStdgSexdAgePpltn"
 
 # 지금 시도 코드. 자료가 없으면 예전 코드(통합·개편 전)로 다시 조회
 SIDO_CODES = ["11", "26", "27", "28", "30", "31", "36", "41", "43", "44",
@@ -41,7 +41,7 @@ SIDO_REMAP = {"29": "12", "46": "12", "42": "51", "45": "52"}
 # 시도를 옮긴 시군구 (예전 코드 -> 지금 코드)
 SGG_REMAP = {"47720": "27720"}  # 군위군: 경북 -> 대구 (2023.7)
 
-FIELDS = ["tot", "male", "feml", "a0_14", "a65", "hh"]
+FIELDS = ["tot", "male", "feml", "a0_19", "a60", "hh"]  # 연령 API가 10세 단위라 0~19세, 60세 이상
 
 
 class ApiError(Exception):
@@ -96,8 +96,9 @@ def call(api, tries=3, **params):
 
 def fetch_all(api, sido, fr, to):
     rows, page, size = [], 1, 1000
+    cd = "stdgCd" if api == AGE_API else "admmCd"
     while True:
-        total, items = call(api, admmCd=sido + "00000000", srchFrYm=fr, srchToYm=to,
+        total, items = call(api, **{cd: sido + "00000000"}, srchFrYm=fr, srchToYm=to,
                             lv="2", regSeCd="1", numOfRows=str(size), pageNo=str(page))
         rows += items
         if not items or len(rows) >= total or len(items) < size:
@@ -113,34 +114,19 @@ def num(v):
 
 
 def age_buckets(row):
-    """응답의 male{N}AgeNmprCnt / feml{N}AgeNmprCnt 항목을 10세 단위(0~100+) 11칸으로 묶음."""
+    """응답의 male{N}AgeNmprCnt / feml{N}AgeNmprCnt(10세 단위)를 11칸(0~9세 … 100세 이상)으로 묶음."""
     m, f = [0] * 11, [0] * 11
-    singles = {"m": {}, "f": {}}
     found = False
     for k, v in row.items():
         g = re.match(r"^(male|feml)(\d+)AgeNmprCnt$", k)
-        if not g:
-            continue
-        n = num(v)
+        n = num(v) if g else None
         if n is None:
             continue
         found = True
-        age = int(g.group(2))
-        side = "m" if g.group(1) == "male" else "f"
-        singles[side][age] = n
-        (m if side == "m" else f)[min(age // 10, 10)] += n
+        (m if g.group(1) == "male" else f)[min(int(g.group(2)) // 10, 10)] += n
     if not found:
         return None
-    ages = sorted(singles["m"])
-    step = ages[1] - ages[0] if len(ages) > 1 else 10
-    if step == 1:  # 1세 단위
-        a0 = sum(v for s in singles.values() for a, v in s.items() if a <= 14)
-    else:          # 10세 단위면 0~14세는 0~9세 + 10~19세의 절반으로 어림
-        a0 = None
-    a65 = sum(v for s in singles.values() for a, v in s.items() if a >= 65) if step in (1, 5) else None
-    if step == 10:
-        a65 = None
-    return {"m": m, "f": f, "a0_14": a0, "a65": a65, "step": step}
+    return {"m": m, "f": f, "a0_19": sum(m[:2]) + sum(f[:2]), "a60": sum(m[6:]) + sum(f[6:])}
 
 
 def load_geo():
@@ -152,7 +138,7 @@ def load_geo():
 
 def map_code(row, by_code, by_name):
     """API 행 -> 지도 시군구 코드(5자리). 맞는 지역이 없으면 None."""
-    c5 = str(row.get("admmCd", ""))[:5]
+    c5 = str(row.get("admmCd") or row.get("stdgCd") or "")[:5]
     c5 = SGG_REMAP.get(c5, c5)
     if c5 in by_code:
         return c5
@@ -254,36 +240,39 @@ def main():
                 no_data.add(ym)
         print(f"  {fr}~{to}: 저장 {len(saved)}개월 ({sum(len(got[m]) for m in saved)}행)")
 
-    # 성·연령 (최신 달) — 승인 전이면 건너뜀
+    # 성·연령: 최신 달(피라미드)과 1년 전 같은 달(비교용)
     months_all = sorted(store)
     latest = months_all[-1] if months_all else None
     ages, ages_month, age_note = (old or {}).get("ages", {}), (old or {}).get("ages_month"), None
     if latest:
-        try:
-            new_ages = {}
-            for sido in SIDO_CODES:
-                for r in fetch_all(AGE_API, sido, latest, latest):
-                    code = map_code(r, by_code, by_name)
-                    adm = str(r.get("admmCd", ""))
-                    is_parent = adm[4] == "0" and any(c.startswith(adm[:4]) and c != adm[:5] for c in by_code)
-                    if not code or is_parent:
-                        continue
-                    b = age_buckets(r)
-                    if b:
-                        new_ages[code] = b
-            if new_ages:
-                ages = {c: {"m": b["m"], "f": b["f"]} for c, b in new_ages.items()}
-                ages_month = f"{latest[:4]}-{latest[4:]}"
-                for c, b in new_ages.items():
-                    if c in store[latest]:
-                        store[latest][c][3] = b["a0_14"]
-                        store[latest][c][4] = b["a65"]
-                print(f"  연령: {len(new_ages)}곳 ({ages_month})")
-            else:
-                age_note = "연령 자료 없음"
-        except ApiError as e:
-            age_note = f"연령 API 건너뜀: {e}"
-            print("  !", age_note)
+        for ym in [latest, ym_add(latest, -12)]:
+            if ym not in store or (ym != latest and all(v[4] is not None for v in store[ym].values())):
+                continue
+            try:
+                got_age, ok = {}, set()
+                for sido in SIDO_CODES:
+                    for code in [sido] + SIDO_OLD.get(sido, []):
+                        if code != sido and sido in ok:
+                            break
+                        for r in fetch_all(AGE_API, code, ym, ym):
+                            ok.add(sido)
+                            mcode = map_code(r, by_code, by_name)
+                            adm = str(r.get("stdgCd", ""))
+                            is_parent = adm[4] == "0" and any(c.startswith(adm[:4]) and c != adm[:5] for c in by_code)
+                            b = age_buckets(r) if mcode and not is_parent else None
+                            if b:
+                                got_age[mcode] = b
+                for c, b in got_age.items():
+                    if c in store[ym]:
+                        store[ym][c][3] = b["a0_19"]
+                        store[ym][c][4] = b["a60"]
+                if ym == latest and got_age:
+                    ages = {c: {"m": b["m"], "f": b["f"]} for c, b in got_age.items()}
+                    ages_month = f"{latest[:4]}-{latest[4:]}"
+                print(f"  연령 {ym}: {len(got_age)}곳")
+            except ApiError as e:
+                age_note = f"연령 API 건너뜀: {e}"
+                print("  !", age_note)
 
     if unmatched:
         print("  지도와 맞지 않는 지역:", ", ".join(sorted(unmatched))[:800])
