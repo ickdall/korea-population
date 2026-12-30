@@ -56,6 +56,11 @@ def load_dong_geo():
     return geo, idx_code
 
 
+def norm(n):
+    """'화수1.화평동' -> '화수1·화평동' (표기 차이 맞춤)"""
+    return n.strip().replace(".", "·").replace("ㆍ", "·")
+
+
 def stem(n):
     """'고덕1동' -> ('고덕', '동'), '구지면' -> ('구지', '면')"""
     m = re.match(r"^(.*?)(제?\d+)?([읍면동가리])$", n)
@@ -95,18 +100,30 @@ def main():
         for d in g["dongs"]:
             nm = by_code[d["sgg"]]["name"] if d["sgg"] in by_code else ""
             for key in {nm, nm.split(" ")[0]}:
-                by_dname.setdefault((sd, key, d["name"]), d["code"])
+                by_dname.setdefault((sd, key, norm(d["name"])), d["code"])
     sgg_dongs = {}
     for g in dgeo.values():
         for d in g["dongs"]:
             sgg_dongs.setdefault(d["sgg"], []).append(d)
 
+    # 같은 시도 안에서 이름이 하나뿐인 동 (구가 개편된 인천 중구·동구·서구의 예전 자료용)
+    from collections import Counter
+    uniq = {}
+    for sd, g in dgeo.items():
+        cnt = Counter(norm(d["name"]) for d in g["dongs"])
+        for d in g["dongs"]:
+            if cnt[norm(d["name"])] == 1:
+                uniq[(sd, norm(d["name"]))] = d["code"]
+
     pop = json.load(open(C.OUT, encoding="utf-8"))
     want = [m.replace("-", "") for m in pop["months"]][-DONG_MONTHS:]
+    sido_tot = {sd: {m.replace("-", ""): (r[0] if r else None) for m, r in zip(pop["months"], rows)}
+                for sd, rows in pop.get("sido_series", {}).items()}
 
     # 기존 파일 읽기: store[sd][ym] = {동코드: [..]}
-    store = {}
+    store, unassigned = {}, {}
     for sd in C.SIDO_CODES:
+        unassigned[sd] = {}
         p = os.path.join(DIR, f"pop_{sd}.json")
         store[sd] = {}
         if os.path.exists(p):
@@ -117,26 +134,49 @@ def main():
                 k = ym.replace("-", "")
                 if k in want:
                     store[sd][k] = {c: s[i] for c, s in o["series"].items() if s[i]}
-    todo = [m for m in want if any(m not in store[sd] for sd in C.SIDO_CODES)]
+                    unassigned[sd][k] = o.get("unassigned", {}).get(ym, 0)
+
+    def complete(sd, m):
+        """그 달 자료가 있고, 동 합계가 시도 인구와 0.5% 안으로 맞으면 다 받은 것"""
+        if m not in store[sd]:
+            return False
+        t = sido_tot.get(sd, {}).get(m)
+        s = sum(v[0] for v in store[sd][m].values()) + unassigned[sd].get(m, 0)
+        return not t or abs(t - s) <= t * 0.005
+
+    def left_months():
+        return [m for m in want if not all(complete(sd, m) for sd in C.SIDO_CODES)]
+
+    # 시군구별로 받아 둔 중간 결과 (시도 하나가 다 받아지기 전에 끊겨도 다음 실행에서 이어 받음)
+    def part_path(sd):
+        return os.path.join(DIR, f"partial_{sd}.json")
+    partial = {}
+    for sd in C.SIDO_CODES:
+        pp = part_path(sd)
+        partial[sd] = json.load(open(pp, encoding="utf-8")) if os.path.exists(pp) else {}
+
+    todo = left_months()
     print(f"받을 달: {len(todo)}개 ({todo[0] if todo else '-'} ~ {todo[-1] if todo else '-'})")
 
     chunks = [todo[i:i + C.CHUNK] for i in range(0, len(todo), C.CHUNK)]
     errors, unmatched, merged = [], {}, {}
-    progress = 0
-    fails = 0  # 연달아 실패한 시도 수
+    cached = 0  # 이번에 새로 받아 둔 시군구 수
+    fails = 0   # 연달아 실패한 요청 수
+    stop = None
     for months in reversed(chunks):  # 최근 달부터
         fr, to = months[0], months[-1]
         for sd in C.SIDO_CODES:
-            need = [m for m in months if m not in store[sd]]
+            need = [m for m in months if not complete(sd, m)]
             if not need:
                 continue
-            if fails >= 3:
-                errors.append("API가 응답하지 않아 중단 (다음 정기 실행에서 다시 시도)")
+            if fails >= 4:
+                stop = "API가 응답하지 않아 중단 (다음 정기 실행에서 다시 시도)"
+            elif C.over():
+                stop = "시간 제한으로 중단 (남은 달은 다음 실행에서 받음)"
+            if stop:
                 break
-            if C.over():
-                errors.append("시간 제한으로 중단 (남은 달은 다음 실행에서 받음)")
-                break
-            got = {m: {} for m in need}
+            key = f"{need[0]}-{need[-1]}"
+            part = partial[sd].setdefault(key, {})
             ok = True
             try:
                 # 1) 그 시기의 시군구 목록 (예전 시도 코드 포함)
@@ -145,60 +185,80 @@ def main():
                     for r in retry(fetch, code + "00000000", need[0], need[-1], "2"):
                         if r.get("statsYm") in by_m:
                             by_m[r["statsYm"]][str(r.get("admmCd", ""))[:5]] = (r.get("sggNm") or "").strip()
-                # 2) 구가 있는 시는 그 달에 구 자료가 있으면 건너뜀 (시군구 코드 -> 쓸 달)
-                leaf_months = {}
-                for m, sggs in by_m.items():
-                    names = set(sggs.values())
-                    for c, n in sggs.items():
-                        if not (n.endswith("시") and " " not in n and any(x.startswith(n + " ") for x in names)):
-                            leaf_months.setdefault(c, set()).add(m)
-                # 3) 시군구마다 읍면동 요청
-                c5s = sorted(leaf_months)
-                with ThreadPoolExecutor(WORKERS) as ex:
-                    futs = [ex.submit(retry, fetch, c5 + "00000", min(leaf_months[c5]), max(leaf_months[c5]), "3")
-                            for c5 in c5s]
-                    results = [f.result() for f in futs]
-                for c5, rows in zip(c5s, results):
-                    use = leaf_months[c5]
-                    for r in rows:
-                        ym = r.get("statsYm")
-                        if ym not in use or not r.get("dongNm"):
-                            continue
-                        v = [C.num(r.get("totNmprCnt")), C.num(r.get("maleNmprCnt")),
-                             C.num(r.get("femlNmprCnt")), C.num(r.get("hhCnt"))]
-                        if v[0] is None:
-                            continue
-                        adm = str(r.get("admmCd", ""))
-                        code = adm if adm in dong_sido else None
-                        if not code:
-                            row_sgg = C.map_code(r, by_code, by_name)
-                            sgg_nm = by_code[row_sgg]["name"] if row_sgg else (r.get("sggNm") or "").strip()
-                            code = by_dname.get((sd, sgg_nm, r["dongNm"].strip())) or \
-                                by_dname.get((sd, sgg_nm.split(" ")[0], r["dongNm"].strip()))
-                        if not code:
-                            row_c5 = adm[:5] if adm[:5] in sgg_dongs else C.map_code(r, by_code, by_name)
-                            code = parent_of(r["dongNm"].strip(), row_c5, sgg_dongs, adm)
-                            if code:
-                                merged[f"{r.get('sggNm')} {r.get('dongNm')}"] = code
-                        if code and dong_sido.get(code) == sd:
-                            old = got[ym].get(code)
-                            got[ym][code] = [a + b for a, b in zip(old, v)] if old else v
-                        else:
-                            unmatched[f"{adm} {r.get('sggNm')} {r.get('dongNm')}"] = ym
             except C.ApiError as e:
                 ok = False
-                errors.append(f"{sd} {fr}-{to}: {e}")
-                print("  !", errors[-1], flush=True)
                 fails += 1
-            if ok:
+                errors.append(f"{sd} {key} 시군구 목록: {e}")
+                print("  !", errors[-1], flush=True)
+                continue
+            # 2) 구가 있는 시는 그 달에 구 자료가 있으면 건너뜀 (시군구 코드 -> 쓸 달)
+            leaf_months = {}
+            for m, sggs in by_m.items():
+                names = set(sggs.values())
+                for c, n in sggs.items():
+                    if not (n.endswith("시") and " " not in n and any(x.startswith(n + " ") for x in names)):
+                        leaf_months.setdefault(c, set()).add(m)
+            # 3) 시군구마다 읍면동 요청 (받아 둔 시군구는 건너뜀)
+            for c5 in sorted(leaf_months):
+                if c5 in part:
+                    continue
+                if C.over() or fails >= 4:
+                    ok = False
+                    break
+                use = leaf_months[c5]
+                try:
+                    rows = retry(fetch, c5 + "00000", min(use), max(use), "3")
+                except C.ApiError as e:
+                    ok = False
+                    fails += 1
+                    errors.append(f"{sd} {key} {c5}: {e}")
+                    print("  !", errors[-1], flush=True)
+                    continue
                 fails = 0
-                for m in need:
-                    if got[m]:
-                        store[sd][m] = got[m]
-                        progress += 1
-                print(f"  {fr}~{to} {sd}: {sum(len(got[m]) for m in need)}행", flush=True)
-        if errors and (errors[-1].startswith("시간 제한") or errors[-1].startswith("API가")):
-            print("  !", errors[-1])
+                cached += 1
+                part[c5] = [[r.get("statsYm"), str(r.get("admmCd", "")), (r.get("sggNm") or "").strip(),
+                             (r.get("dongNm") or "").strip(), C.num(r.get("totNmprCnt")), C.num(r.get("maleNmprCnt")),
+                             C.num(r.get("femlNmprCnt")), C.num(r.get("hhCnt"))]
+                            for r in rows if r.get("statsYm") in use and r.get("dongNm")]
+            if not ok:
+                print(f"  {key} {sd}: 시군구 {len(part)}/{len(leaf_months)}곳까지 받음", flush=True)
+                continue
+            # 4) 동 코드 맞추기
+            got = {m: {} for m in need}
+            un = {m: 0 for m in need}
+            for c5, rows in part.items():
+                for ym, adm, sgg_raw, dname, *v in rows:
+                    dname = norm(dname)
+                    if ym not in got or v[0] is None:
+                        continue
+                    code = adm if adm in dong_sido else None
+                    r = {"admmCd": adm, "sggNm": sgg_raw, "ctpvNm": ""}
+                    if not code:
+                        row_sgg = C.map_code(r, by_code, by_name)
+                        sgg_nm = by_code[row_sgg]["name"] if row_sgg else sgg_raw
+                        code = by_dname.get((sd, sgg_nm, dname)) or by_dname.get((sd, sgg_nm.split(" ")[0], dname))
+                    if not code:
+                        row_c5 = adm[:5] if adm[:5] in sgg_dongs else C.map_code(r, by_code, by_name)
+                        code = parent_of(dname, row_c5, sgg_dongs, adm)
+                        if code:
+                            merged[f"{sgg_raw} {dname}"] = code
+                    if not code:
+                        code = uniq.get((sd, dname))
+                    if code and dong_sido.get(code) == sd:
+                        old = got[ym].get(code)
+                        got[ym][code] = [a + b for a, b in zip(old, v)] if old else list(v)
+                    else:
+                        unmatched[f"{adm} {sgg_raw} {dname}"] = ym
+                        un[ym] += v[0]
+            for m in need:
+                if got[m]:
+                    store[sd][m] = got[m]
+                    unassigned[sd][m] = un[m]
+            del partial[sd][key]
+            print(f"  {key} {sd}: {sum(len(got[m]) for m in need)}행", flush=True)
+        if stop:
+            print("  !", stop)
+            errors.append(stop)
             break
 
     if merged:
@@ -208,6 +268,12 @@ def main():
 
     changed = 0
     for sd in C.SIDO_CODES:
+        pp = part_path(sd)
+        partial[sd] = {k: v for k, v in partial[sd].items() if v}
+        if partial[sd]:
+            json.dump(partial[sd], open(pp, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+        elif os.path.exists(pp):
+            os.remove(pp)
         ms = sorted(store[sd])
         if not ms:
             continue
@@ -216,6 +282,8 @@ def main():
             "ver": VER,
             "months": [f"{m[:4]}-{m[4:]}" for m in ms],
             "fields": DFIELDS,
+            # 지도 경계에 없는 동(예: 나중에 둘로 나뉜 동의 예전 자료)의 인구 합. 지도에는 안 그림
+            "unassigned": {f"{m[:4]}-{m[4:]}": unassigned[sd][m] for m in ms if unassigned[sd].get(m)},
             "series": {c: [store[sd][m].get(c) for m in ms] for c in codes},
         }
         text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
@@ -225,12 +293,20 @@ def main():
         open(p, "w", encoding="utf-8").write(text)
         changed += 1
     print(f"저장: 시도 {changed}곳 파일 갱신")
-    left = [m for m in want if any(m not in store[sd] for sd in C.SIDO_CODES)]
+    left = left_months()
     print(f"남은 달: {len(left)}개")
-    if errors and not all(e.startswith("시간 제한") or e.endswith("시간 제한") for e in errors):
-        return 2
-    # 이번에 받은 것이 있을 때만 이어 받기(3). 하나도 못 받았으면 내일 정기 실행에서 다시 시도
-    return (3 if progress else 2) if left else 0
+    for sd in C.SIDO_CODES:
+        bad = [m for m in want if m in store[sd] and not complete(sd, m)]
+        if bad:
+            print(f"  {sd}: 동 합계가 시도 인구와 다른 달 {len(bad)}개 ({bad[0]}~{bad[-1]})")
+    if not left:
+        return 0
+    # 이번에 다 받은 달이 늘었거나 새로 받아 둔 시군구가 있으면 이어 받기(3). 아니면 다음 정기 실행에서 다시 시도
+    # (끝까지 받았는데도 합계가 안 맞는 달은 다시 이어 받지 않음: 같은 결과만 되풀이되므로)
+    pending = any(partial[sd] for sd in C.SIDO_CODES)
+    if len(left) < len(todo) or (cached and pending):
+        return 3
+    return 2 if errors else 0
 
 
 if __name__ == "__main__":
