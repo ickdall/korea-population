@@ -41,7 +41,8 @@ SIDO_REMAP = {"29": "12", "46": "12", "42": "51", "45": "52"}
 # 시도를 옮긴 시군구 (예전 코드 -> 지금 코드)
 SGG_REMAP = {"47720": "27720"}  # 군위군: 경북 -> 대구 (2023.7)
 
-FIELDS = ["tot", "male", "feml", "a0_19", "a60", "hh"]  # 연령 API가 10세 단위라 0~19세, 60세 이상
+FIELDS = ["tot", "male", "feml", "a0_19", "a60", "hh", "f20_39"]  # 연령 API가 10세 단위라 0~19세, 60세 이상
+NF = len(FIELDS)
 
 
 class ApiError(Exception):
@@ -126,7 +127,8 @@ def age_buckets(row):
         (m if g.group(1) == "male" else f)[min(int(g.group(2)) // 10, 10)] += n
     if not found:
         return None
-    return {"m": m, "f": f, "a0_19": sum(m[:2]) + sum(f[:2]), "a60": sum(m[6:]) + sum(f[6:])}
+    return {"m": m, "f": f, "a0_19": sum(m[:2]) + sum(f[:2]), "a60": sum(m[6:]) + sum(f[6:]),
+            "f20_39": f[2] + f[3]}
 
 
 def load_geo():
@@ -172,8 +174,8 @@ def main():
     if old:
         for i, ym in enumerate(old["months"]):
             k = ym.replace("-", "")
-            store[k] = {c: s[i] for c, s in old["series"].items() if s[i]}
-            sido_store[k] = {c: s[i] for c, s in old.get("sido_series", {}).items() if s[i]}
+            store[k] = {c: s[i] + [None] * (NF - len(s[i])) for c, s in old["series"].items() if s[i]}
+            sido_store[k] = {c: s[i] + [None] * (NF - len(s[i])) for c, s in old.get("sido_series", {}).items() if s[i]}
 
     today = dt.date.today()
     last_possible = ym_add(f"{today.year:04d}{today.month:02d}", -1)
@@ -224,7 +226,7 @@ def main():
                     if ym not in got:
                         continue
                     vals = [num(r.get("totNmprCnt")), num(r.get("maleNmprCnt")),
-                            num(r.get("femlNmprCnt")), None, None, num(r.get("hhCnt"))]
+                            num(r.get("femlNmprCnt")), None, None, num(r.get("hhCnt")), None]
                     if vals[0] is None:
                         continue
                     ok_sido[ym].add(sido)
@@ -246,7 +248,7 @@ def main():
                 continue
             tot = {}
             def add(sd, v):
-                tot.setdefault(sd, [0, 0, 0, None, None, 0])
+                tot.setdefault(sd, [0, 0, 0, None, None, 0, None])
                 for i in (0, 1, 2, 5):
                     tot[sd][i] = None if tot[sd][i] is None or v[i] is None else tot[sd][i] + v[i]
             for code, v in got[ym].items():
@@ -270,14 +272,19 @@ def main():
             del errors[err_before:]  # 다시 시도하므로 오류로 세지 않음
         print(f"  {fr}~{to}: 저장 {len(saved)}개월 ({sum(len(got[m]) for m in saved)}행)")
 
-    # 성·연령: 최신 달(피라미드)과 1년 전 같은 달(비교용)
+    # 성·연령: 연령 자료가 없는 모든 달 (최신 달부터, 최신 달은 피라미드용으로 매번)
     months_all = sorted(store)
     latest = months_all[-1] if months_all else None
     ages, ages_month, age_note = (old or {}).get("ages", {}), (old or {}).get("ages_month"), None
+    age_fail = 0
     if latest:
-        for ym in [latest, ym_add(latest, -12)]:
-            if ym not in store or (ym != latest and all(v[4] is not None for v in store[ym].values())):
+        for ym in reversed(months_all):
+            if ym != latest and any(v[6] is not None for v in store[ym].values()):
                 continue
+            if (time.time() - STARTED) / 60 > TIME_LIMIT_MIN or age_fail >= 3:
+                age_note = "연령 자료 일부는 다음 실행에서 받음"
+                print("  !", age_note)
+                break
             try:
                 got_age, ok = {}, set()
                 for sido in SIDO_CODES:
@@ -306,13 +313,15 @@ def main():
                     if c in store[ym]:
                         store[ym][c][3] = b["a0_19"]
                         store[ym][c][4] = b["a60"]
+                        store[ym][c][6] = b["f20_39"]
                 if ym == latest and got_age:
                     ages = {c: {"m": b["m"], "f": b["f"]} for c, b in got_age.items()}
                     ages_month = f"{latest[:4]}-{latest[4:]}"
                 print(f"  연령 {ym}: {len(got_age)}곳")
             except ApiError as e:
-                age_note = f"연령 API 건너뜀: {e}"
-                print("  !", age_note)
+                age_note = f"연령 API 일부 실패: {e}"
+                age_fail += 1
+                print("  !", ym, age_note)
 
     # 연령을 이번에 못 받은 달은 이전 파일의 값을 그대로 둠 (재수집 중 API 실패 대비)
     if old:
@@ -325,6 +334,8 @@ def main():
                 ov = (old.get("series", {}).get(c) or [None] * len(om))[j]
                 if ov and v[3] is None and v[4] is None and ov[3] is not None:
                     v[3], v[4] = ov[3], ov[4]
+                    if len(ov) > 6:
+                        v[6] = ov[6]
 
     if unmatched:
         print("  지도와 맞지 않는 지역:", ", ".join(sorted(unmatched))[:800])
