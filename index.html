@@ -57,6 +57,8 @@ select,input[type=search]{font:inherit;color:var(--ink);background:var(--surface
 #map path.r{stroke:var(--stroke);stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
 #map path.r:hover{stroke:var(--sel);stroke-width:1.5}
 #map path.s{fill:none;stroke:var(--sido);stroke-opacity:.55;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
+#map path.sl{fill:none;stroke:var(--sido);stroke-opacity:.8;stroke-width:1.6;vector-effect:non-scaling-stroke;pointer-events:none}
+#map path.dr{stroke-width:.6}
 #map path.selr{fill:none;stroke:var(--sel);stroke-width:2.5;vector-effect:non-scaling-stroke;pointer-events:none}
 .mapctl{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px}
 .mapctl button{width:30px;height:30px;padding:0;font-size:16px}
@@ -146,7 +148,7 @@ footer a{color:inherit}
       </div>
       <div class="col">
         <div class="card">
-          <div class="row"><h2 id="selName">전국</h2><div class="row"><button class="btn" id="addCmp" type="button" hidden>비교에 추가</button><button class="btn" id="clearSel" type="button" hidden>선택 해제</button></div></div>
+          <div class="row"><h2 id="selName">전국</h2><div class="row"><button class="btn" id="dongBtn" type="button" hidden>읍면동 보기</button><button class="btn" id="addCmp" type="button" hidden>비교에 추가</button><button class="btn" id="clearSel" type="button" hidden>선택 해제</button></div></div>
           <p class="sub" id="selSub"></p>
           <div id="kv"></div>
         </div>
@@ -210,7 +212,7 @@ const METRICS=[
   {id:'pph',name:'세대당 인구',unit:'명',kind:'seq',val:s=>s&&s[5]?s[0]/s[5]:null,fmt:v=>v==null?'–':v.toFixed(2)+'명'},
 ];
 
-let GEO,POP,state={metric:'tot',month:null,sido:'',sel:null,cmp:[],rankDir:'desc',sortKey:'v',sortAsc:false,q:''};
+let GEO,POP,state={metric:'tot',month:null,sido:'',sel:null,dong:null,cmp:[],rankDir:'desc',sortKey:'v',sortAsc:false,q:''};
 let playT=null,fixedScale=null;
 let regionsBy={},monthIdx={},view=null,fullView=null;
 
@@ -227,6 +229,7 @@ function readHash(){
   if(h.get('ym'))state.month=h.get('ym');
   if(h.get('sido')!=null)state.sido=h.get('sido');
   if(h.get('sel'))state.sel=h.get('sel');
+  if(h.get('dong'))state.dong=h.get('dong');
   if(h.get('cmp'))state.cmp=h.get('cmp').split(',').slice(0,2);
 }
 function writeHash(){
@@ -235,6 +238,7 @@ function writeHash(){
   if(state.month&&state.month!==POP.latest)h.set('ym',state.month);
   if(state.sido)h.set('sido',state.sido);
   if(state.sel)h.set('sel',state.sel);
+  if(state.dong)h.set('dong',state.dong);
   if(state.cmp.length)h.set('cmp',state.cmp.join(','));
   const s=h.toString();history.replaceState(null,'',s?'#'+s:location.pathname+location.search);
 }
@@ -313,7 +317,7 @@ function buildMap(){
   const defs=el('defs',{},svg);
   const pat=el('pattern',{id:'nd',width:8,height:8,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);
   el('rect',{width:8,height:8,fill:'var(--nodata)'},pat);el('line',{x1:0,y1:0,x2:0,y2:8,stroke:'var(--surface)','stroke-width':3},pat);
-  const gR=el('g',{id:'gR'},svg),gS=el('g',{id:'gS'},svg);el('path',{id:'selPath',class:'selr'},svg);
+  const gR=el('g',{id:'gR'},svg),gD=el('g',{id:'gD',transform:'scale(0.1)'},svg),gS=el('g',{id:'gS'},svg);el('path',{id:'dongSel',class:'selr',transform:'scale(0.1)'},svg);el('path',{id:'selPath',class:'selr'},svg);
   for(const r of GEO.regions){const p=el('path',{d:r.d,class:'r','data-c':r.code},gR);r.el=p}
   for(const s of GEO.sido){s.el=el('path',{d:s.d,class:'s'},gS)}
   fullView=[0,0,GEO.width,GEO.height];view=fullView.slice();
@@ -321,6 +325,9 @@ function buildMap(){
   const tip=$('#tip');
   gR.addEventListener('pointermove',e=>{const c=e.target.dataset?.c;if(!c||drag.moved)return hideTip();showTip(e,c)});
   gR.addEventListener('pointerleave',hideTip);
+  gD.addEventListener('pointermove',e=>{const c=e.target.dataset?.d;if(!c||drag.moved)return hideTip();showDongTip(e,c)});
+  gD.addEventListener('pointerleave',hideTip);
+  gD.addEventListener('click',e=>{const c=e.target.dataset?.d;if(!c||drag.moved)return;selectDong(state.dong===c?null:c)});
   gR.addEventListener('click',e=>{const c=e.target.dataset?.c;if(!c||drag.moved)return;selectRegion(state.sel===c?null:c)});
   // 확대·이동
   const drag={on:false,moved:false};
@@ -335,7 +342,7 @@ function zoomAt(f,fx,fy){
   const w=Math.min(fullView[2]*1.2,Math.max(fullView[2]/40,view[2]*f)),h=w*view[3]/view[2];
   view=[view[0]+(view[2]-w)*fx,view[1]+(view[3]-h)*fy,w,h];applyView();
 }
-function applyView(){$('#map').setAttribute('viewBox',view.map(v=>v.toFixed(1)).join(' '))}
+function applyView(){$('#map').setAttribute('viewBox',view.map(v=>v.toFixed(1)).join(' '));scheduleDong()}
 function fitTo(sido){
   if(!sido){view=fullView.slice();return applyView()}
   const s=GEO.sido.find(x=>x.code===sido);if(!s)return;
@@ -354,6 +361,74 @@ function showTip(e,c){
 }
 function hideTip(){$('#tip').style.display='none'}
 
+// ---------- 읍면동 ----------
+// 일정 이상 확대하면 화면에 보이는 시도의 읍면동 경계·인구를 불러와 동 단위로 칠함
+const DONG_METRICS=['tot','dens','yoy','sex','pph'];
+const DONG={geo:{},pop:{},by:{},loading:{},fail:{}};
+let dongT=null,dongKey='';
+const ymShift=(ym,n)=>{let[y,m]=ym.split('-').map(Number);m+=n;while(m<1){m+=12;y--}while(m>12){m-=12;y++}return`${y}-${String(m).padStart(2,'0')}`};
+function dongZoomed(){return view[2]<fullView[2]/4.5}
+function sidosInView(){return GEO.sido.filter(s=>{const b=s.bb||(s.bb=s.el.getBBox());return b.x<view[0]+view[2]&&b.x+b.width>view[0]&&b.y<view[1]+view[3]&&b.y+b.height>view[1]}).map(s=>s.code)}
+function dongSidos(){return dongZoomed()?sidosInView().filter(sd=>DONG.geo[sd]&&(!state.sido||sd===state.sido)):[]}
+function dongState(){
+  // 동 지도를 쓸 수 있는지와, 못 쓰면 그 이유
+  if(!dongZoomed())return{on:false};
+  const sds=dongSidos();
+  if(!sds.length)return{on:false,why:sidosInView().some(sd=>DONG.loading[sd])?'읍면동 경계를 불러오는 중이에요.':''};
+  if(!DONG_METRICS.includes(state.metric))return{on:false,why:'이 지표는 읍면동 자료가 없어서 시군구로 보여요(동 단위 연령 자료 없음).'};
+  if(!sds.some(sd=>DONG.pop[sd].idx[state.month]!=null))return{on:false,why:`읍면동 자료는 ${ymLabel(DONG.pop[sds[0]].months[0])}부터 있어서 시군구로 보여요.`};
+  return{on:true,sds};
+}
+function scheduleDong(){clearTimeout(dongT);dongT=setTimeout(checkDong,120)}
+function checkDong(){
+  if(!GEO||!POP)return;
+  if(dongZoomed())for(const sd of sidosInView())ensureDong(sd);
+  const st=dongState(),key=JSON.stringify(st);
+  if(key!==dongKey){dongKey=key;render()}
+}
+async function ensureDong(sd){
+  if(DONG.geo[sd]||DONG.loading[sd]||DONG.fail[sd])return;
+  DONG.loading[sd]=1;
+  try{
+    const[g,p]=await Promise.all([getJSON(`data/dong/geo_${sd}.json`),getJSON(`data/dong/pop_${sd}.json`)]);
+    p.idx={};p.months.forEach((m,i)=>p.idx[m]=i);
+    const gg=el('g',{'data-s':sd},$('#gD'));
+    for(const d of g.dongs){d.sido=sd;DONG.by[d.code]=d;d.el=el('path',{d:d.d,class:'r dr','data-d':d.code},gg)}
+    for(const l of g.sgg)el('path',{d:l.d,class:'sl'},gg);
+    DONG.geo[sd]=g;DONG.pop[sd]=p;
+  }catch(e){DONG.fail[sd]=1}
+  delete DONG.loading[sd];dongKey='';checkDong();
+}
+function dongRow(code,ym){
+  const d=DONG.by[code];if(!d)return null;const p=DONG.pop[d.sido],i=p.idx[ym];
+  const r=i==null?null:p.series[code]&&p.series[code][i];
+  return r?[r[0],r[1],r[2],null,null,r[3],null]:null;
+}
+function dongValue(code,ym){const d=DONG.by[code];return metric().val(dongRow(code,ym),d&&d.area,dongRow(code,ymShift(ym,-12)))}
+function dongName(code){const d=DONG.by[code],r=regionsBy[d.sgg];return`${r?r.name+' ':''}${d.name}`}
+function showDongTip(e,c){
+  const d=DONG.by[c],m=metric(),s=dongRow(c,state.month),tip=$('#tip'),r=regionsBy[d.sgg];
+  tip.innerHTML=`<b>${r?r.sidonm+' ':''}${dongName(c)}</b><br>${m.name}: <b>${m.fmt(dongValue(c,state.month))}</b>`+(m.id!=='tot'&&s?`<br><span class="k">총인구</span> ${fmtInt(s[0])}명`:'')+(!s?'<br><span class="k">이 달 데이터 없음</span>':'');
+  tip.style.display='block';
+  tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=Math.min(e.clientY+14,innerHeight-tip.offsetHeight-8)+'px';
+}
+function selectDong(c){state.dong=c;if(c)state.sel=DONG.by[c].sgg;render()}
+function fitRegion(code){
+  const r=regionsBy[code];if(!r)return;const b=r.el.getBBox(),pad=Math.max(b.width,b.height)*.08;
+  let w=Math.max(b.width+pad*2,fullView[2]/30),h=Math.max(b.height+pad*2,fullView[3]/30);const ar=GEO.width/GEO.height;
+  if(w/h>ar)h=w/ar;else w=h*ar;
+  view=[b.x+b.width/2-w/2,b.y+b.height/2-h/2,w,h];applyView();
+}
+function paintDongs(st){
+  const m=metric(),vals={};
+  for(const sd of Object.keys(DONG.geo))$(`#gD g[data-s="${sd}"]`).style.display=st.on&&st.sds.includes(sd)?'':'none';
+  if(!st.on)return null;
+  for(const sd of st.sds)for(const d of DONG.geo[sd].dongs)vals[d.code]=dongValue(d.code,state.month);
+  const sc=makeScale(Object.values(vals));
+  for(const sd of st.sds)for(const d of DONG.geo[sd].dongs){d.el.setAttribute('fill',sc.color(vals[d.code])||'url(#nd)')}
+  return{sc,vals};
+}
+
 function paintMap(){
   const mi=monthIdx[state.month],m=metric();
   const inScope=r=>!state.sido||r.sido===state.sido;
@@ -365,13 +440,18 @@ function paintMap(){
     r.el.style.opacity=inScope(r)?1:.25;
     r.el.setAttribute('aria-label',`${r.sidonm} ${r.name} ${m.fmt(vals[r.code])}`);
   }
-  $('#selPath').setAttribute('d',state.sel?regionsBy[state.sel].d:'');
+  const st=dongState(),dg=paintDongs(st),bins=dg?dg.sc.bins:sc.bins;
+  if(dg)for(const r of GEO.regions)if(!st.sds.includes(r.sido))r.el.style.opacity=.25;
+  $('#selPath').setAttribute('d',state.sel&&!(dg&&state.dong)?regionsBy[state.sel].d:'');
+  $('#dongSel').setAttribute('d',dg&&state.dong&&DONG.by[state.dong]?DONG.by[state.dong].d:'');
   const lg=$('#legend');lg.innerHTML='';
-  for(const b of sc.bins){const d=document.createElement('div');d.className='sw';d.innerHTML=`<i style="background:${b.c}"></i><span>${b.label}</span>`;lg.appendChild(d)}
+  for(const b of bins){const d=document.createElement('div');d.className='sw';d.innerHTML=`<i style="background:${b.c}"></i><span>${b.label}</span>`;lg.appendChild(d)}
   const nd=document.createElement('div');nd.className='sw nd';nd.innerHTML='<i></i><span>데이터 없음</span>';lg.appendChild(nd);
   $('#mapTitle').textContent=`${m.name} 지도`;
   $('#mapSub').textContent=`${ymLabel(state.month)} 기준 · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} ${m.kind==='div'?'· 빨강=감소, 파랑=증가':m.rev?'· 진할수록 위험':'· 7구간(분위수), 색은 아래 범례 참고'}${fixedScale?' · 재생 중에는 전체 기간 기준 색':''}`;
-  $('#mapNote').textContent=(m.note?m.note+' ':'')+'지역을 누르면 오른쪽에 자세한 정보가 나와요. 휠·드래그로 확대·이동할 수 있어요.';
+  if(dg)$('#mapSub').textContent=`${ymLabel(state.month)} 기준 · 읍면동 ${Object.keys(dg.vals).length}곳 · 7구간(분위수)`;
+  $('#mapNote').textContent=(st.why?st.why+' ':'')+(m.note?m.note+' ':'')+(dg?'동을 누르면 오른쪽에 자세한 정보가 나와요. 축소하면 시군구로 돌아가요.':'지역을 누르면 오른쪽에 자세한 정보가 나와요. 휠·드래그로 확대하면 읍면동 단위로 나뉘어요.');
+  state._dong=dg;
   return vals;
 }
 
@@ -393,7 +473,24 @@ function renderTiles(){
   t.push({lab:'세대수',val:s&&s[5]!=null?fmtInt(s[5]):'–',delta:s&&s[5]?`세대당 ${(s[0]/s[5]).toFixed(2)}명`:''});
   $('#tiles').innerHTML=t.map(x=>`<div class="card tile"><div class="lab">${x.lab}</div><div class="val">${x.val}</div><div class="delta">${x.delta}</div></div>`).join('');
 }
+function renderDongDetail(){
+  const c=state.dong,d=DONG.by[c],r=regionsBy[d.sgg],s=dongRow(c,state.month),p=dongRow(c,ymShift(state.month,-12));
+  $('#selName').textContent=`${r?r.sidonm+' ':''}${dongName(c)}`;
+  $('#clearSel').hidden=false;$('#addCmp').hidden=true;$('#dongBtn').hidden=true;
+  $('#selSub').textContent=`${ymLabel(state.month)} 기준 · 읍면동`;
+  const rows=[['총인구',s?fmtInt(s[0])+'명':'–'],['남자 / 여자',s?`${fmtInt(s[1])} / ${fmtInt(s[2])}`:'–'],['세대수',s&&s[5]!=null?fmtInt(s[5]):'–'],
+    ['면적',d.area?d.area.toLocaleString('ko-KR',{maximumFractionDigits:2})+'㎢':'–'],['인구밀도',s&&d.area?fmtInt(s[0]/d.area)+'명/㎢':'–'],
+    ['전년 대비',s&&p&&p[0]?fmtSigned((s[0]/p[0]-1)*100):'–'],['시군구 안 인구 비중',s&&rowAt(d.sgg,monthIdx[state.month])?fmtPct(s[0]/rowAt(d.sgg,monthIdx[state.month])[0]*100):'–']];
+  $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table>`;
+  $('#pyrSub').textContent='읍면동';$('#pyr').innerHTML='<p class="note">읍면동 단위 연령 자료는 아직 없어요. 시군구를 고르면 피라미드가 나와요.</p>';
+  // 추이: 동 자료가 있는 달
+  const m=DONG_METRICS.includes(state.metric)?metric():METRICS[0],pm=DONG.pop[d.sido].months;
+  const pts=pm.map(ym=>({ym,i:monthIdx[ym],v:m.val(dongRow(c,ym),d.area,dongRow(c,ymShift(ym,-12)))})).filter(x=>x.i!=null&&x.v!=null&&isFinite(x.v));
+  drawLines([{name:dongName(c),color:'var(--c1)',pts}],m,`${dongName(c)} · 매월 (읍면동 자료는 ${ymLabel(pm[0])}부터)`);
+}
 function renderDetail(){
+  if(state.dong&&DONG.by[state.dong])return renderDongDetail();
+  $('#dongBtn').hidden=!state.sel||!!state._dong;
   const codes=scopeCodes(),mi=monthIdx[state.month],s=scopeRow(mi),a=areaOf(codes);
   $('#selName').textContent=scopeName();
   $('#clearSel').hidden=!state.sel;
@@ -444,10 +541,14 @@ function trendSeries(){
   return list;
 }
 function renderTrend(codes){
-  const box=$('#trend'),m=metric(),ser=trendSeries(),all=ser.flatMap(x=>x.pts);
+  const m=metric(),ser=trendSeries();
+  drawLines(ser,m,`${ser.length>1?'지역 비교':scopeName()} · 매월`+(['a65','a0','ext'].includes(m.id)?' · 연령 자료가 있는 달만':''),true);
+}
+function drawLines(ser,m,sub,chips){
+  const box=$('#trend'),all=ser.flatMap(x=>x.pts);
   $('#trendTitle').textContent=`${m.name} 추이`;
-  $('#trendSub').textContent=`${ser.length>1?'지역 비교':scopeName()} · 매월`+(['a65','a0','ext'].includes(m.id)?' · 연령 자료가 있는 달만':'');
-  $('#chips').innerHTML=ser.length>1?ser.map(x=>`<span class="chip"><i style="background:${x.color}"></i>${x.name}${x.code?`<button type="button" data-c="${x.code}" aria-label="${x.name} 비교에서 빼기">×</button>`:''}</span>`).join(''):(state.cmp.length?'':'<span class="note">지역을 고른 뒤 "비교에 추가"를 누르면 최대 2곳을 함께 볼 수 있어요.</span>');
+  $('#trendSub').textContent=sub;
+  if(!chips)$('#chips').innerHTML='';else $('#chips').innerHTML=ser.length>1?ser.map(x=>`<span class="chip"><i style="background:${x.color}"></i>${x.name}${x.code?`<button type="button" data-c="${x.code}" aria-label="${x.name} 비교에서 빼기">×</button>`:''}</span>`).join(''):(state.cmp.length?'':'<span class="note">지역을 고른 뒤 "비교에 추가"를 누르면 최대 2곳을 함께 볼 수 있어요.</span>');
   $('#chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.cmp=state.cmp.filter(c=>c!==b.dataset.c);render()});
   if(all.length<2){box.innerHTML='<p class="note">추이를 그릴 만큼 데이터가 없어요.</p>';return}
   const W=box.clientWidth||420,H=200,ml=52,mr=12,mt=10,mb=24;
@@ -461,7 +562,7 @@ function renderTrend(codes){
   if(m.kind==='div'&&lo<0&&hi>0)el('line',{x1:ml,x2:W-mr,y1:y(0),y2:y(0),stroke:'var(--axis)'},svg);
   const months=POP.months.map((ym,i)=>({ym,i})).filter(p=>p.i>=i0&&p.i<=i1);
   const years=[...new Set(months.map(p=>p.ym.slice(0,4)))];const every=Math.ceil(years.length/6);
-  let lastX=-99;years.forEach((yr,k)=>{if(k%every)return;const p=months.find(q=>q.ym.startsWith(yr));if(x(p.i)-lastX<36)return;lastX=x(p.i);const tx=el('text',{x:x(p.i),y:H-6,'text-anchor':'middle'},svg);tx.textContent=yr});
+  let lastX=-99;years.forEach((yr,k)=>{if(k%every)return;const p=months.find(q=>q.ym.startsWith(yr));if(x(p.i)-lastX<48)return;lastX=x(p.i);const tx=el('text',{x:x(p.i),y:H-6,'text-anchor':'middle'},svg);tx.textContent=yr});
   el('line',{x1:ml,x2:W-mr,y1:H-mb,y2:H-mb,stroke:'var(--axis)'},svg);
   const ci=monthIdx[state.month];
   ser.slice().reverse().forEach(sr=>{
@@ -497,7 +598,18 @@ function startPlay(){
 }
 
 // ---------- 순위 / 표 ----------
+function renderDongRank(){
+  const m=metric(),sg=state.sel,r=regionsBy[sg],sd=r.sido,list=DONG.geo[sd].dongs.filter(d=>d.sgg===sg).map(d=>({d,v:dongValue(d.code,state.month)})).filter(x=>x.v!=null&&isFinite(x.v));
+  list.sort((a,b)=>state.rankDir==='desc'?b.v-a.v:a.v-b.v);
+  const top=list.slice(0,15),mx=Math.max(...top.map(x=>Math.abs(x.v)),1e-9);
+  $('#rankTitle').textContent=`${m.name} ${state.rankDir==='desc'?'상위':'하위'} 15 · 읍면동`;
+  $('#rankSub').textContent=`${ymLabel(state.month)} · ${r.sidonm} ${r.name} 읍면동 ${list.length}곳 중`;
+  $('#bars').innerHTML=top.map(x=>{const w=Math.abs(x.v)/mx*100,neg=m.kind==='div'&&x.v<0;
+    return`<div class="b${state.dong===x.d.code?' on':''}" data-d="${x.d.code}"><span class="nm">${x.d.name}</span><span class="tr"><span class="fill" style="width:${w}%;${neg?'background:var(--bad)':''}"></span></span><span class="v">${m.fmt(x.v).replace(' (여 100명당 남)','')}</span></div>`}).join('')||'<p class="note">데이터가 없어요.</p>';
+  $('#bars').querySelectorAll('.b').forEach(b=>b.onclick=()=>selectDong(state.dong===b.dataset.d?null:b.dataset.d));
+}
 function renderRank(vals){
+  if(state.sel&&regionsBy[state.sel]&&DONG.geo[regionsBy[state.sel].sido]&&DONG_METRICS.includes(state.metric)&&DONG.pop[regionsBy[state.sel].sido].idx[state.month]!=null)return renderDongRank();
   const m=metric(),list=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&vals[r.code]!=null&&isFinite(vals[r.code]));
   list.sort((a,b)=>state.rankDir==='desc'?vals[b.code]-vals[a.code]:vals[a.code]-vals[b.code]);
   const top=list.slice(0,15);
@@ -526,7 +638,7 @@ function renderTable(vals){
   $('#tbl tbody').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>selectRegion(state.sel===tr.dataset.c?null:tr.dataset.c));
 }
 
-function selectRegion(c){state.sel=c;render()}
+function selectRegion(c){state.sel=c;state.dong=null;render()}
 function render(){
   writeHash();
   const vals=paintMap();renderTiles();renderDetail();renderRank(vals);renderTable(vals);
@@ -547,7 +659,7 @@ async function init(){
   if(state.sel&&!regionsBy[state.sel])state.sel=null;
   state.cmp=state.cmp.filter(c=>regionsBy[c]);
   if(state.sido&&!GEO.sido.some(s=>s.code===state.sido))state.sido='';
-  $('#meta').innerHTML=`${ymLabel(POP.latest)} 주민등록 인구 기준 · 시군구 ${GEO.regions.length}곳 · 매월 자동 갱신 · 마지막 갱신 ${POP.updated_at}`;
+  $('#meta').innerHTML=`${ymLabel(POP.latest)} 주민등록 인구 기준 · 시군구 ${GEO.regions.length}곳 · 확대하면 읍면동 · 매월 자동 갱신 · 마지막 갱신 ${POP.updated_at}`;
   // 자료가 없는 지표(예: 연령 API 승인 전의 연령 비율)는 숨김
   const li=monthIdx[POP.latest],has=m=>GEO.regions.some(r=>{const s=rowAt(r.code,li),p=li>=12?rowAt(r.code,li-12):null;const v=m.val(s,r.area,p);return v!=null&&isFinite(v)});
   const avail=METRICS.filter(has);if(!avail.some(m=>m.id===state.metric))state.metric='tot';
@@ -559,11 +671,14 @@ async function init(){
   $('#sido').onchange=e=>{stopPlay();state.sido=e.target.value;if(state.sel&&state.sido&&regionsBy[state.sel].sido!==state.sido)state.sel=null;fitTo(state.sido);render()};
   $('#rankDir').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.rankDir=b.dataset.d;render()});
   $('#clearSel').onclick=()=>selectRegion(null);
+  $('#dongBtn').onclick=()=>{if(state.sel)fitRegion(state.sel)};
   $('#addCmp').onclick=()=>{if(state.sel&&!state.cmp.includes(state.sel)&&state.cmp.length<2){state.cmp.push(state.sel);render()}};
   $('#play').onclick=()=>{if(playT){stopPlay();render()}else startPlay()};
-  $('#reset').onclick=()=>{stopPlay();state={...state,metric:'tot',month:POP.latest,sido:'',sel:null,cmp:[],q:''};$('#q').value='';$('#month').value=POP.latest;$('#sido').value='';fitTo('');render()};
+  $('#reset').onclick=()=>{stopPlay();state={...state,metric:'tot',month:POP.latest,sido:'',sel:null,dong:null,cmp:[],q:''};$('#q').value='';$('#month').value=POP.latest;$('#sido').value='';fitTo('');render()};
   $('#q').oninput=e=>{state.q=e.target.value;render()};
-  $('#app').hidden=false;buildMap();if(state.sido)fitTo(state.sido);render();
+  $('#app').hidden=false;buildMap();if(state.sido)fitTo(state.sido);
+  if(state.dong&&regionsBy[state.dong.slice(0,5)]){state.sel=state.dong.slice(0,5);fitRegion(state.sel)}else state.dong=null;
+  render();
   let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>renderDetail(),150)});
 }
 init();
