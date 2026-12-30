@@ -123,12 +123,16 @@ def main():
     chunks = [todo[i:i + C.CHUNK] for i in range(0, len(todo), C.CHUNK)]
     errors, unmatched, merged = [], {}, {}
     progress = 0
+    fails = 0  # 연달아 실패한 시도 수
     for months in reversed(chunks):  # 최근 달부터
         fr, to = months[0], months[-1]
         for sd in C.SIDO_CODES:
             need = [m for m in months if m not in store[sd]]
             if not need:
                 continue
+            if fails >= 3:
+                errors.append("API가 응답하지 않아 중단 (다음 정기 실행에서 다시 시도)")
+                break
             if C.over():
                 errors.append("시간 제한으로 중단 (남은 달은 다음 실행에서 받음)")
                 break
@@ -185,13 +189,15 @@ def main():
                 ok = False
                 errors.append(f"{sd} {fr}-{to}: {e}")
                 print("  !", errors[-1], flush=True)
+                fails += 1
             if ok:
+                fails = 0
                 for m in need:
                     if got[m]:
                         store[sd][m] = got[m]
                         progress += 1
                 print(f"  {fr}~{to} {sd}: {sum(len(got[m]) for m in need)}행", flush=True)
-        if errors and errors[-1].startswith("시간 제한"):
+        if errors and (errors[-1].startswith("시간 제한") or errors[-1].startswith("API가")):
             print("  !", errors[-1])
             break
 
