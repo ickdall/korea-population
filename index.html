@@ -205,7 +205,7 @@ const METRICS=[
   {id:'a65',name:'60세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'a0',name:'0~19세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[3]!=null?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'sex',name:'성비',unit:'',kind:'seq',val:s=>s&&s[2]?s[1]/s[2]*100:null,fmt:v=>v==null?'–':v.toFixed(1)+' (여 100명당 남)'},
-  {id:'ext',name:'소멸위험지수',unit:'',kind:'seq',rev:true,val:s=>s&&s[4]&&s[6]!=null?s[6]/s[4]:null,fmt:v=>v==null||!isFinite(v)?'–':v.toFixed(2),
+  {id:'ext',name:'소멸위험지수',short:'소멸위험',unit:'',kind:'seq',rev:true,val:s=>s&&s[4]&&s[6]!=null?s[6]/s[4]:null,fmt:v=>v==null||!isFinite(v)?'–':v.toFixed(2),
    note:'20~39세 여성 ÷ 60세 이상 인구. 낮을수록 위험해요. 공식 지수는 65세 이상으로 나누지만 자료가 10세 단위라 60세 이상을 써서 공식 값보다 낮게 나와요.'},
   {id:'pph',name:'세대당 인구',unit:'명',kind:'seq',val:s=>s&&s[5]?s[0]/s[5]:null,fmt:v=>v==null?'–':v.toFixed(2)+'명'},
 ];
@@ -510,7 +510,7 @@ function renderRank(vals){
 }
 function renderTable(vals){
   const m=metric(),mi=monthIdx[state.month];
-  const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'tot',t:'총인구'},{k:'yoy',t:'전년 대비'},{k:'a65',t:'60세+'},{k:'v',t:m.name}];
+  const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'tot',t:'총인구'},{k:'yoy',t:'전년 대비'},{k:'a65',t:'60세+'},{k:'v',t:m.short||m.name}];
   if(['tot','yoy','a65'].includes(m.id))cols.pop();
   const q=state.q.trim();
   const rows=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&(!q||(r.sidonm+' '+r.name).includes(q))).map(r=>{
