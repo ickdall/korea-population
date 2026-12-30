@@ -30,9 +30,9 @@ jobs:
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           BACKFILL_FROM: ${{ inputs.backfill_from }}
-          TIME_LIMIT_MIN: "85"
+          TIME_LIMIT_MIN: "75"
           FORCE_ALL: ${{ inputs.force_all && '1' || '' }}
-        run: python3 scripts/collect.py
+        run: python3 -u scripts/collect.py
       - name: 저장
         run: |
           if [ -z "$(git status --porcelain -- data/)" ]; then echo "바뀐 데이터 없음"; exit 0; fi

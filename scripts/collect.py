@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 import re
+import signal
 import sys
 import time
 import urllib.error
@@ -36,6 +37,15 @@ SIDO_OLD = {"12": ["29", "46"], "51": ["42"], "52": ["45"]}
 CHUNK = 3            # API가 한 번에 허용하는 최대 기간(개월)
 TIME_LIMIT_MIN = float(os.environ.get("TIME_LIMIT_MIN", "45") or 45)
 STARTED = time.time()
+
+
+def over():
+    """시간 제한을 넘겼는지 (넘기면 받은 데까지 저장하고 끝냄)"""
+    return (time.time() - STARTED) / 60 > TIME_LIMIT_MIN
+
+
+def _alarm(signum, frame):
+    raise TimeoutError("응답이 90초 넘게 끝나지 않음")
 # 예전 시도 코드 -> 지금 시도 코드
 SIDO_REMAP = {"29": "12", "46": "12", "42": "51", "45": "52"}
 # 시도를 옮긴 시군구 (예전 코드 -> 지금 코드)
@@ -68,9 +78,17 @@ def call(api, tries=3, **params):
     url = api + "?" + urllib.parse.urlencode(q)
     last = None
     for i in range(tries):
+        if over():
+            raise ApiError("시간 제한")
         try:
-            with urllib.request.urlopen(url, timeout=40) as r:
-                text = r.read().decode("utf-8", "replace")
+            # 응답이 아주 느리게 조금씩 오면 timeout이 안 걸려서, 요청 하나에 90초 상한을 둠
+            signal.signal(signal.SIGALRM, _alarm)
+            signal.alarm(90)
+            try:
+                with urllib.request.urlopen(url, timeout=40) as r:
+                    text = r.read().decode("utf-8", "replace")
+            finally:
+                signal.alarm(0)
             d = json.loads(text)
             resp = d.get("Response") or d.get("response") or {}
             head = resp.get("head") or {}
@@ -195,7 +213,7 @@ def main():
     queue = [(m, 0) for m in reversed(chunks)]
     while queue:
         months, attempt = queue.pop(0)
-        if (time.time() - STARTED) / 60 > TIME_LIMIT_MIN:
+        if over():
             errors.append("시간 제한으로 중단 (남은 달은 다음 실행에서 받음)")
             print("  !", errors[-1])
             break
@@ -211,6 +229,8 @@ def main():
                     break  # 지금 코드로 모두 받았으면 예전 코드는 조회 안 함
                 rows, err = None, None
                 for wait in (0, 20, 60):  # 실패한 시도만 잠시 뒤 다시 요청
+                    if wait and over():
+                        break
                     time.sleep(wait)
                     try:
                         rows = fetch_all(HH_API, code, fr, to)
@@ -281,7 +301,7 @@ def main():
         for ym in reversed(months_all):
             if ym != latest and any(v[6] is not None for v in store[ym].values()):
                 continue
-            if (time.time() - STARTED) / 60 > TIME_LIMIT_MIN or age_fail >= 3:
+            if over() or age_fail >= 3:
                 age_note = "연령 자료 일부는 다음 실행에서 받음"
                 print("  !", age_note)
                 break
@@ -293,6 +313,8 @@ def main():
                             break
                         rows, err = None, None
                         for wait in (0, 20, 60, 120):  # 끊기면 잠시 뒤 다시 요청
+                            if wait and over():
+                                break
                             time.sleep(wait)
                             try:
                                 rows = fetch_all(AGE_API, code, ym, ym)
