@@ -13,6 +13,7 @@ import json
 import os
 import re
 import signal
+import threading
 import sys
 import time
 import urllib.error
@@ -82,13 +83,17 @@ def call(api, tries=3, **params):
             raise ApiError("시간 제한")
         try:
             # 응답이 아주 느리게 조금씩 오면 timeout이 안 걸려서, 요청 하나에 90초 상한을 둠
-            signal.signal(signal.SIGALRM, _alarm)
-            signal.alarm(90)
+            # (알람은 메인 스레드에서만 쓸 수 있어서, 다른 스레드에서는 timeout만 씀)
+            main = threading.current_thread() is threading.main_thread()
+            if main:
+                signal.signal(signal.SIGALRM, _alarm)
+                signal.alarm(90)
             try:
                 with urllib.request.urlopen(url, timeout=40) as r:
                     text = r.read().decode("utf-8", "replace")
             finally:
-                signal.alarm(0)
+                if main:
+                    signal.alarm(0)
             d = json.loads(text)
             resp = d.get("Response") or d.get("response") or {}
             head = resp.get("head") or {}
