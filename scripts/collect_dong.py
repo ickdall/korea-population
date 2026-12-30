@@ -8,7 +8,7 @@
 그 동이 속한 읍면동(삼향읍, 고덕동)에 더함.
 
 종료 코드: 0 정상, 2 오류, 3 시간 제한으로 멈춤(남은 달 있음)
-환경 변수: DATA_GO_KR_KEY, DONG_MONTHS(기본 25), DONG_WORKERS(기본 4), TIME_LIMIT_MIN
+환경 변수: DATA_GO_KR_KEY, DONG_MONTHS(기본 25), DONG_WORKERS(기본 1), TIME_LIMIT_MIN
 """
 import json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +18,7 @@ import collect as C
 DONG_MONTHS = int(os.environ.get("DONG_MONTHS", "25") or 25)
 DIR = os.path.join(C.ROOT, "data", "dong")
 DFIELDS = ["tot", "male", "feml", "hh"]
-WORKERS = int(os.environ.get("DONG_WORKERS", "4") or 4)
+WORKERS = int(os.environ.get("DONG_WORKERS", "1") or 1)  # 동시에 보내면 API가 응답하지 않아서 1개씩
 VER = 2  # 출장소 합산을 넣은 판. 이보다 예전 파일은 다시 받음
 
 
@@ -148,7 +148,7 @@ def main():
                     for c, n in sggs.items():
                         if not (n.endswith("시") and " " not in n and any(x.startswith(n + " ") for x in names)):
                             leaf_months.setdefault(c, set()).add(m)
-                # 3) 시군구마다 읍면동 요청 (여러 개를 함께 보냄)
+                # 3) 시군구마다 읍면동 요청
                 c5s = sorted(leaf_months)
                 with ThreadPoolExecutor(WORKERS) as ex:
                     futs = [ex.submit(retry, fetch, c5 + "00000", min(leaf_months[c5]), max(leaf_months[c5]), "3")
