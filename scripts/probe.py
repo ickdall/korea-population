@@ -32,11 +32,16 @@ def rows(tag, api, **p):
         print(" ", x.get("statsYm"), x.get("admmCd"), x.get("ctpvNm"), x.get("sggNm"), x.get("dongNm"), x.get("totNmprCnt"), x.get("hhCnt"))
     return it
 
-APIS["stdg"] = "https://apis.data.go.kr/1741000/stdgSexdAgePpltn/selectStdgSexdAgePpltn"
-for tag, params in [("stdg admmCd", dict(admmCd="4700000000")), ("stdg stdgCd", dict(stdgCd="4700000000"))]:
+# 읍면동(lv=3): 시도 코드로 한 번에 오는지, 시군구 코드로 받아야 하는지
+for tag, params in [("hh lv3 sido", dict(admmCd="4700000000")), ("hh lv3 sgg", dict(admmCd="4713000000"))]:
     for i in range(3):
-        t, dt = call("stdg", srchFrYm="202610", srchToYm="202610", lv="2", regSeCd="1", numOfRows="2", **params)
-        print(f"\n===== {tag} {i+1} {dt:.1f}s")
-        print(t[:3000])
+        t, dt = call("hh", srchFrYm="202611", srchToYm="202611", lv="3", regSeCd="1", **params)
+        print(f"\n===== {tag} {i+1} {dt:.1f}s"); print(t[:1500])
         if not t.startswith("ERR"): break
         time.sleep(8)
+# 행정동 성·연령 API 승인 여부 다시 확인
+for i in range(2):
+    t, dt = call("age", srchFrYm="202611", srchToYm="202611", lv="3", regSeCd="1", admmCd="4713000000", numOfRows="2")
+    print(f"\n===== admm age {i+1} {dt:.1f}s"); print(t[:1500])
+    if not t.startswith("ERR"): break
+    time.sleep(8)
