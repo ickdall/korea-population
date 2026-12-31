@@ -164,13 +164,18 @@ def longest_run(days, gap=7):
     return [d for _, d in best]
 
 
+VER = 2  # 방학 기간을 정하는 방식이 바뀌면 올림
+
+
 def valid(s):
-    """저장된 방학 기간이 제철 안에 있는지 (예전 방식으로 잘못 받은 학교를 다시 받으려고)"""
+    """예전 방식으로 받은 학교 중 방학 기간이 이상한 곳(제철 밖, 열흘 미만)은 다시 받음"""
+    if s.get("v") == VER:
+        return True
     for key in ("s", "w"):
         v = s.get(key)
         if v:
             lo, hi = window(key, AY)
-            if not (lo <= v[0] <= v[1] <= hi):
+            if not (lo <= v[0] <= v[1] <= hi) or days_between(v[0], v[1]) < 9:
                 return False
     return True
 
@@ -197,9 +202,18 @@ def periods(events, ay):
                     if 3 <= (d1 - d0).days <= 80:
                         start = (d0 + dt.timedelta(days=1)).strftime("%Y%m%d")
                         end = (d1 - dt.timedelta(days=1)).strftime("%Y%m%d")
+        if start and end and days_between(start, end) < 10:
+            # 첫날만 적은 학교: 개학(식) 전날까지로 늘림
+            op = sorted(e["AA_YMD"] for e in events if "개학" in e["EVENT_NM"] and e["AA_YMD"] > start)
+            if op and 10 <= days_between(start, op[0]) <= 80:
+                end = (dt.datetime.strptime(op[0], "%Y%m%d").date() - dt.timedelta(days=1)).strftime("%Y%m%d")
         if start and end:
             out[key] = [start, end]
     return out
+
+
+def days_between(a, b):
+    return (dt.datetime.strptime(b, "%Y%m%d") - dt.datetime.strptime(a, "%Y%m%d")).days
 
 
 def main():
@@ -228,7 +242,7 @@ def main():
                     "code": code, "office": of, "name": r["SCHUL_NM"], "kind": k,
                     "sgg": locate(r.get("ORG_RDNMA"), r.get("ORG_RDNDA")),
                     "addr": " ".join((r.get("ORG_RDNMA") or "").split()[:3]),
-                    "s": p.get("s"), "w": p.get("w"), "fetched": p.get("fetched"),
+                    "s": p.get("s"), "w": p.get("w"), "fetched": p.get("fetched"), "v": p.get("v"),
                 }
     if errors and not schools:
         return 2
@@ -267,7 +281,7 @@ def main():
             continue
         fails = 0
         p = periods(ev, AY)
-        s["s"], s["w"], s["fetched"] = p.get("s"), p.get("w"), TODAY.isoformat()
+        s["s"], s["w"], s["fetched"], s["v"] = p.get("s"), p.get("w"), TODAY.isoformat(), VER
         done += 1
         if done % 500 == 0:
             print(f"  {done}곳 받음", flush=True)
