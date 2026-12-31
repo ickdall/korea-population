@@ -32,7 +32,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/dong/
           git commit -m "data: 읍면동 인구 갱신"
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 10; done
+          for i in 1 2 3; do { git pull --rebase -q -X theirs || { git rebase --abort; false; }; } && git push -q && break; sleep 10; done
       - name: 남은 달 이어 받기
         if: steps.collect.outputs.rc == '3'
         env:
