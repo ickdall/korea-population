@@ -42,6 +42,21 @@ SIDO_BY_NAME = [("서울", "11"), ("부산", "26"), ("대구", "27"), ("인천",
                 ("경남", "48"), ("제주", "50"), ("강원", "51")]
 
 
+# 행정동 이름과 다른 법정동(주소 괄호 안 이름) -> 구 (구가 새로 생긴 부천시·화성시)
+LEGAL = {
+    "41192": "원미 심곡 춘의 도당 약대 소사 중 상",
+    "41194": "소사본 심곡본 범박 괴안 송내 옥길 계수",
+    "41196": "오정 여월 작 원종 고강 대장 삼정 내",
+    "41597": "반송 석우 능 오산 청계 영천 중 신 목 산척 장지 송 방교 금곡 여울",
+    "41595": "진안 병점 기산 반월 안녕 송산",
+    "41593": "기안 배양 황계",
+}
+LEGAL_BY = {}
+for _c, _ns in LEGAL.items():
+    for _n in _ns.split():
+        LEGAL_BY.setdefault(_c[:4], {})[_n + "동"] = _c
+
+
 class NeisError(Exception):
     pass
 
@@ -99,8 +114,9 @@ def make_locator():
         if len(t) < 2:
             return None
         sd = next((c for k, c in SIDO_BY_NAME if t[0].startswith(k)), None)
-        if not sd:
-            return None
+        if not sd:  # 시도 없이 '평택시 ...'로 시작하는 주소
+            hit = [c for (s, n), c in by_name.items() if n == t[0]]
+            return hit[0] if len(hit) == 1 else None
         if sd == "36":
             return "36110"
         for name in ([f"{t[1]} {t[2]}"] if len(t) > 2 else []) + [t[1]]:
@@ -111,6 +127,12 @@ def make_locator():
         cands = [c for (s, n), c in by_name.items() if s == sd and (n.startswith(t[1] + " ") or sd == "28")]
         hint = re.findall(r"\(([^)]+)\)", detail or "")
         names = [x.strip() for h in hint for x in h.split(",")] + [x for x in t[2:4] if x[-1:] in "읍면동"]
+        sub = LEGAL_BY.get(sd + ("19" if t[1] == "부천시" else "59" if t[1] == "화성시" else "--"), {})
+        for nm in names:
+            if nm in sub:
+                return sub[nm]
+        if t[1] == "화성시" and len(t) > 2 and t[2].startswith("동탄"):  # 동탄대로, 동탄순환대로 ...
+            return "41597"
         for nm in names:
             st = stem(nm)
             for same in (lambda d: stem(d) == st or d == nm, lambda d: len(st) >= 2 and st in d):
