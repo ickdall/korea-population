@@ -667,8 +667,10 @@ function schoolValue(codes,mm){
 }
 function seasonSummary(list,se){
   const h=list.filter(x=>x[se]);if(!h.length)return null;
-  const len=h.map(x=>x[se][1]-x[se][0]+1);
-  return{n:h.length,start:median(h.map(x=>x[se][0])),end:median(h.map(x=>x[se][1])),len:median(len),lo:Math.min(...len),hi:Math.max(...len),
+  const len=h.map(x=>x[se][1]-x[se][0]+1).sort((a,b)=>a-b);
+  // 학교가 많으면 일정을 덜 적은 학교에 휘둘리지 않게 가운데 90%의 범위
+  const q=p=>len[Math.min(len.length-1,Math.floor(p*len.length))],wide=len.length>=20;
+  return{n:h.length,start:median(h.map(x=>x[se][0])),end:median(h.map(x=>x[se][1])),len:median(len),lo:wide?q(.05):len[0],hi:wide?q(.95):len[len.length-1],rl:wide?'대부분':'학교마다',
     s0:Math.min(...h.map(x=>x[se][0])),s1:Math.max(...h.map(x=>x[se][0]))};
 }
 function schoolScopeCodes(){return state.sel?[state.sel]:GEO.regions.filter(r=>!state.sido||r.sido===state.sido).map(r=>r.code)}
@@ -676,8 +678,8 @@ function renderSchoolTiles(){
   const list=schoolsIn(schoolScopeCodes()),S=seasonSummary(list,'s'),W=seasonSummary(list,'w'),d=dn(state.sdate.replace(/-/g,'')),on=onRate(list,d);
   const t=[
     {lab:`${KIND_NM[state.skind]} · ${scopeName()}`,val:fmtInt(list.length)+'곳',delta:`방학 자료 있는 학교: 여름 ${S?S.n:0}곳, 겨울 ${W?W.n:0}곳`},
-    {lab:'여름방학 (가운데 값)',val:S?`${fmtDay(S.start)} ~ ${fmtDay(S.end)}`:'–',delta:S?`${Math.round(S.len)}일 · 학교마다 ${S.lo}~${S.hi}일`:'자료 없음'},
-    {lab:'겨울방학 (가운데 값)',val:W?`${fmtDay(W.start)} ~ ${fmtDay(W.end)}`:'–',delta:W?`${Math.round(W.len)}일 · 학교마다 ${W.lo}~${W.hi}일`:'아직 일정을 올리지 않은 학교가 많을 수 있어요'},
+    {lab:'여름방학 (가운데 값)',val:S?`${fmtDay(S.start)} ~ ${fmtDay(S.end)}`:'–',delta:S?`${Math.round(S.len)}일 · ${S.rl} ${S.lo}~${S.hi}일`:'자료 없음'},
+    {lab:'겨울방학 (가운데 값)',val:W?`${fmtDay(W.start)} ~ ${fmtDay(W.end)}`:'–',delta:W?`${Math.round(W.len)}일 · ${W.rl} ${W.lo}~${W.hi}일`:'아직 일정을 올리지 않은 학교가 많을 수 있어요'},
     {lab:`${fmtDay(d)} 방학 중`,val:fmtPct(on,0),delta:'그날 방학 중인 학교 비율'},
   ];
   $('#tiles').innerHTML=t.map(x=>`<div class="card tile"><div class="lab">${x.lab}</div><div class="val" style="font-size:${x.val.length>12?'17px':''}">${x.val.replace(/(\d+월 \d+일)/g,'<span style="white-space:nowrap">$1</span>')}</div><div class="delta">${x.delta}</div></div>`).join('');
@@ -687,7 +689,7 @@ function renderSchoolDetail(){
   $('#selName').textContent=scopeName();
   $('#clearSel').hidden=!state.sel;$('#addCmp').hidden=true;$('#dongBtn').hidden=true;
   $('#selSub').textContent=`${SCH.ay}학년도 · ${KIND_NM[state.skind]} ${fmtInt(list.length)}곳`;
-  const per=x=>x?`${fmtDay(x.start)} ~ ${fmtDay(x.end)}`:'–',len=x=>x?`${Math.round(x.len)}일 (${x.lo}~${x.hi}일)`:'–';
+  const per=x=>x?`${fmtDay(x.start)} ~ ${fmtDay(x.end)}`:'–',len=x=>x?`${Math.round(x.len)}일 (${x.rl} ${x.lo}~${x.hi}일)`:'–';
   const rows=[['여름방학',per(S)],['여름방학 일수',len(S)],['시작이 가장 이른·늦은 학교',S?`${fmtDay(S.s0)} / ${fmtDay(S.s1)}`:'–'],
     ['겨울방학',per(W)],['겨울방학 일수',len(W)],['자료 있는 학교',`여름 ${S?S.n:0}곳 · 겨울 ${W?W.n:0}곳`]];
   $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table><p class="note">날짜는 학교들의 가운데 값이에요.</p>`;
