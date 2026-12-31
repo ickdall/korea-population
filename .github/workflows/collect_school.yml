@@ -1,0 +1,43 @@
+name: 학교 방학 수집
+on:
+  schedule:
+    - cron: "23 21 * * *"   # 매일 06:23 (한국 시간)
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write   # 시간 제한으로 멈추면 이어서 받도록 다시 실행
+concurrency: collect-school
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: 학사일정 받기
+        id: collect
+        continue-on-error: true
+        env:
+          NEIS_KEY: ${{ secrets.NEIS_KEY }}
+          TIME_LIMIT_MIN: "75"
+        run: |
+          set +e
+          python3 -u scripts/collect_school.py
+          rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          [ $rc -eq 0 ] || [ $rc -eq 3 ]
+      - name: 저장
+        run: |
+          if [ -z "$(git status --porcelain -- data/school/)" ]; then echo "바뀐 데이터 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/school/
+          git commit -m "data: 학교 방학 갱신"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 10; done
+      - name: 남은 학교 이어 받기
+        if: steps.collect.outputs.rc == '3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run collect_school.yml --ref master -R "$GITHUB_REPOSITORY"
+      - name: 수집 오류 확인
+        if: steps.collect.outcome == 'failure'
+        run: echo "일부 자료를 받지 못했어요. 다음 실행에서 이어 받아요." && exit 1
