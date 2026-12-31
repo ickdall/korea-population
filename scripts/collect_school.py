@@ -144,12 +144,46 @@ def make_locator():
     return locate
 
 
+def window(key, ay):
+    """방학이 들 수 있는 기간: 여름 6~9월, 겨울 12월~다음 해 2월"""
+    return (f"{ay}0601", f"{ay}0930") if key == "s" else (f"{ay}1201", f"{ay + 1}0228")
+
+
+def longest_run(days, gap=7):
+    """날짜 목록에서 gap일 넘게 끊기지 않는 가장 긴 덩어리 (주말·공휴일은 빠져 있을 수 있음)"""
+    runs, cur = [], []
+    for d in days:
+        x = dt.datetime.strptime(d, "%Y%m%d").date()
+        if cur and (x - cur[-1][0]).days > gap:
+            runs.append(cur)
+            cur = []
+        cur.append((x, d))
+    if cur:
+        runs.append(cur)
+    best = max(runs, key=lambda r: (r[-1][0] - r[0][0]).days, default=[])
+    return [d for _, d in best]
+
+
+def valid(s):
+    """저장된 방학 기간이 제철 안에 있는지 (예전 방식으로 잘못 받은 학교를 다시 받으려고)"""
+    for key in ("s", "w"):
+        v = s.get(key)
+        if v:
+            lo, hi = window(key, AY)
+            if not (lo <= v[0] <= v[1] <= hi):
+                return False
+    return True
+
+
 def periods(events, ay):
     """학사일정 -> {'s': [시작, 끝], 'w': [시작, 끝]} (날짜는 'YYYYMMDD')"""
     out = {}
     for key, word in (("s", "여름"), ("w", "겨울")):
-        days = sorted({e["AA_YMD"] for e in events
-                       if word + "방학" in e["EVENT_NM"].replace(" ", "") and "방학식" not in e["EVENT_NM"]})
+        lo, hi = window(key, ay)
+        days = longest_run(sorted({e["AA_YMD"] for e in events
+                                   if lo <= e["AA_YMD"] <= hi
+                                   and word + "방학" in e["EVENT_NM"].replace(" ", "")
+                                   and "방학식" not in e["EVENT_NM"]}))
         start = days[0] if days else None
         end = days[-1] if days else None
         if not days:
@@ -209,7 +243,7 @@ def main():
 
     # 2) 학사일정: 안 받았거나 오래된 학교부터
     cutoff = (TODAY - dt.timedelta(days=REFRESH_DAYS)).isoformat()
-    todo = sorted((s for s in schools.values() if not s["fetched"] or s["fetched"] < cutoff),
+    todo = sorted((s for s in schools.values() if not s["fetched"] or s["fetched"] < cutoff or not valid(s)),
                   key=lambda s: s["fetched"] or "")
     print(f"학사일정 받을 학교: {len(todo)}곳 ({AY}학년도)", flush=True)
     done, fails, stop = 0, 0, None
