@@ -233,6 +233,9 @@ def main():
     text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     open(OUT, "w", encoding="utf-8").write(text)
     print(f"저장: {OUT} ({len(text) // 1024} KB)", out["counts"])
+    years = sorted(int(f[4:8]) for f in os.listdir(DIR) if re.match(r"vac_\d{4}\.json$", f))
+    idx = {"latest": max(years), "years": years}
+    json.dump(idx, open(os.path.join(DIR, "index.json"), "w", encoding="utf-8"))
     left = len(lst) - sum(1 for s in lst if s["fetched"] and s["fetched"] >= cutoff)
     print(f"남은 학교: {left}곳")
     if left and done:
