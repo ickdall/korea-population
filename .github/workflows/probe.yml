@@ -8,15 +8,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -u scripts/probe_schoolinfo.py
+      - run: python3 -u scripts/probe_apt.py
         env:
-          SCHOOLINFO_KEY: ${{ secrets.SCHOOLINFO_KEY }}
-          SCHOOL_INFO_KEY: ${{ secrets.SCHOOL_INFO_KEY }}
-          SCHOOLINFO_API_KEY: ${{ secrets.SCHOOLINFO_API_KEY }}
-          SCHOOL_ALIMI_KEY: ${{ secrets.SCHOOL_ALIMI_KEY }}
-          ALIMI_KEY: ${{ secrets.ALIMI_KEY }}
-          SCHOOLINFO: ${{ secrets.SCHOOLINFO }}
-          SCHOOL_KEY: ${{ secrets.SCHOOL_KEY }}
-          SCHOOLALIMI_KEY: ${{ secrets.SCHOOLALIMI_KEY }}
-          SCHOOLINFO_API: ${{ secrets.SCHOOLINFO_API }}
-          ALIMI_API_KEY: ${{ secrets.ALIMI_API_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
