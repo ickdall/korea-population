@@ -330,8 +330,10 @@ def main():
     open(OUT, "w", encoding="utf-8").write(text)
     print(f"저장: {OUT} ({len(text) // 1024} KB)", out["counts"])
     years = sorted(int(f[4:8]) for f in os.listdir(DIR) if re.match(r"vac_\d{4}\.json$", f))
-    idx = {"latest": max(years), "years": years}
-    json.dump(idx, open(os.path.join(DIR, "index.json"), "w", encoding="utf-8"))
+    ip = os.path.join(DIR, "index.json")
+    idx = json.load(open(ip, encoding="utf-8")) if os.path.exists(ip) else {}  # 학생 수(students) 등 다른 항목은 그대로
+    idx.update({"latest": max(years), "years": years})
+    json.dump(idx, open(ip, "w", encoding="utf-8"))
     left = len(lst) - sum(1 for s in lst if s["fetched"] and s["fetched"] >= cutoff)
     print(f"남은 학교: {left}곳")
     if left and done:
