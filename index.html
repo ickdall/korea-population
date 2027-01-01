@@ -60,6 +60,9 @@ select,input[type=search]{font:inherit;color:var(--ink);background:var(--surface
 #map path.s{fill:none;stroke:var(--sido);stroke-opacity:.55;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
 #map path.sl{fill:none;stroke:var(--sido);stroke-opacity:.8;stroke-width:1.6;vector-effect:non-scaling-stroke;pointer-events:none}
 #map path.dr{stroke-width:.6}
+#gP circle{fill:var(--c2);fill-opacity:.72;stroke:var(--surface);stroke-width:1;vector-effect:non-scaling-stroke;cursor:pointer}
+#gP circle.dim{fill-opacity:.25}#gP circle:hover{fill-opacity:1;stroke:var(--sel)}
+#dotBtn[aria-pressed="true"]{background:var(--c2);color:#fff;border-color:var(--c2)}
 #map path.selr{fill:none;stroke:var(--sel);stroke-width:2.5;vector-effect:non-scaling-stroke;pointer-events:none}
 .mapctl{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px}
 .mapctl button{width:30px;height:30px;padding:0;font-size:16px}
@@ -153,7 +156,7 @@ footer a{color:inherit}
     <div class="tiles" id="tiles"></div>
     <div class="grid">
       <div class="card">
-        <div class="row"><div><h2 id="mapTitle">지도</h2><p class="sub" id="mapSub"></p></div><button class="btn" id="savePng" type="button" title="지금 보는 지도와 범례를 그림(PNG)으로 저장해요">그림 저장</button></div>
+        <div class="row"><div><h2 id="mapTitle">지도</h2><p class="sub" id="mapSub"></p></div><div class="row"><button class="btn" id="dotBtn" type="button" hidden aria-pressed="false" title="학교를 학생 수만큼 크기를 키운 점으로 보여 줘요">학교 위치</button><button class="btn" id="savePng" type="button" title="지금 보는 지도와 범례를 그림(PNG)으로 저장해요">그림 저장</button></div></div>
         <div id="mapwrap">
           <svg id="map" role="img" aria-label="시군구별 지도"></svg>
           <div class="mapctl">
@@ -277,6 +280,7 @@ async function getJSON(name){
 
 function readHash(){
   const h=new URLSearchParams(location.hash.slice(1));
+  if(h.get('pt')==='1')dotsOn=true;
   if(h.get('m')&&METRICS.some(m=>m.id===h.get('m')))state.metric=h.get('m');
   if(BACKS.includes(+h.get('bk')))state.back=+h.get('bk');
   if(h.get('ym'))state.month=h.get('ym');
@@ -298,7 +302,7 @@ function writeHash(){
   if(state.sel)h.set('sel',state.sel);
   if(state.dong)h.set('dong',state.dong);
   if(state.cmp.length)h.set('cmp',state.cmp.join(','));
-  if(state.topic==='school'){h.set('t','school');if(state.skind!=='e')h.set('sk',state.skind);if(state.smetric!=='s_start')h.set('sm',state.smetric);if(state.smetric==='on'&&state.sdate)h.set('sd',state.sdate)}
+  if(state.topic==='school'){h.set('t','school');if(dotsOn)h.set('pt','1');if(state.skind!=='e')h.set('sk',state.skind);if(state.smetric!=='s_start')h.set('sm',state.smetric);if(state.smetric==='on'&&state.sdate)h.set('sd',state.sdate)}
   const s=h.toString();history.replaceState(null,'',s?'#'+s:location.pathname+location.search);
 }
 
@@ -382,7 +386,7 @@ function buildMap(){
   const defs=el('defs',{},svg);
   const pat=el('pattern',{id:'nd',width:8,height:8,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);
   el('rect',{width:8,height:8,fill:'var(--nodata)'},pat);el('line',{x1:0,y1:0,x2:0,y2:8,stroke:'var(--surface)','stroke-width':3},pat);
-  const gR=el('g',{id:'gR'},svg),gD=el('g',{id:'gD',transform:'scale(0.1)'},svg),gS=el('g',{id:'gS'},svg);el('path',{id:'dongSel',class:'selr',transform:'scale(0.1)'},svg);el('path',{id:'selPath',class:'selr'},svg);
+  const gR=el('g',{id:'gR'},svg),gD=el('g',{id:'gD',transform:'scale(0.1)'},svg),gS=el('g',{id:'gS'},svg);el('path',{id:'dongSel',class:'selr',transform:'scale(0.1)'},svg);el('path',{id:'selPath',class:'selr'},svg);el('g',{id:'gP'},svg);
   for(const r of GEO.regions){const p=el('path',{d:r.d,class:'r','data-c':r.code},gR);r.el=p}
   for(const s of GEO.sido){s.el=el('path',{d:s.d,class:'s'},gS)}
   fullView=[0,0,GEO.width,GEO.height];view=fullView.slice();
@@ -401,13 +405,31 @@ function buildMap(){
     if(drag.moved){const k=view[2]/svg.clientWidth;view[0]=drag.v[0]-dx*k;view[1]=drag.v[1]-dy*k;applyView()}});
   window.addEventListener('pointerup',()=>{drag.on=false;svg.style.cursor='';setTimeout(()=>drag.moved=false,0)});
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();zoomAt(e.deltaY<0?1/1.25:1.25,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)},{passive:false});
+  const gP=$('#gP');gP.addEventListener('pointermove',e=>{const x=e.target._x;if(!x||drag.moved)return hideTip();showDotTip(e,x)});gP.addEventListener('pointerleave',hideTip);
+  gP.addEventListener('click',e=>{const x=e.target._x;if(!x||drag.moved)return;selectRegion(x.sgg)});
   $('#zin').onclick=()=>zoomAt(1/1.5,.5,.5);$('#zout').onclick=()=>zoomAt(1.5,.5,.5);$('#zfit').onclick=()=>fitTo(state.sido);
 }
 function zoomAt(f,fx,fy){
   const w=Math.min(fullView[2]*1.2,Math.max(fullView[2]/40,view[2]*f)),h=w*view[3]/view[2];
   view=[view[0]+(view[2]-w)*fx,view[1]+(view[3]-h)*fy,w,h];applyView();
 }
-function applyView(){$('#map').setAttribute('viewBox',view.map(v=>v.toFixed(1)).join(' '));scheduleDong()}
+function applyView(){$('#map').setAttribute('viewBox',view.map(v=>v.toFixed(1)).join(' '));scheduleDong();sizeDots()}
+// ---------- 학교 위치 점 (한국교육시설안전원 위치 + 학교알리미 학생 수) ----------
+let LOC=null,dotsOn=false;
+async function loadLoc(){if(LOC)return LOC;const d=await getJSON('data/school/loc.json');const m={};if(STU)for(const h of STU.schools)if(h.sgg)m[`${h.sgg}|${h.kind}|${h.name}`]=h;
+  for(const x of d.schools){const h=m[`${x.sgg}|${x.kind}|${x.name}`];if(h)x.h=h}return LOC=d}
+const dotR=x=>Math.max(1.6,Math.sqrt((x.stu||20)/1000)*7);  // 화면 px: 학생 1,000명이 반지름 7px
+function sizeDots(){if(!dotsOn)return;const k=view[2]/($('#map').clientWidth||800);for(const c of $('#gP').children)c.setAttribute('r',(c._r*k).toFixed(2))}
+function renderDots(){
+  const g=$('#gP');if(!g)return;const show=dotsOn&&state.topic==='school'&&LOC;$('#dotBtn').hidden=state.topic!=='school';$('#dotBtn').setAttribute('aria-pressed',show?'true':'false');
+  g.innerHTML='';if(!show)return;
+  const list=LOC.schools.filter(x=>x.kind===state.skind&&x.sgg&&sidoIn(x.sgg.slice(0,2))).sort((a,b)=>(b.stu||0)-(a.stu||0));
+  for(const x of list){const c=el('circle',{cx:x.x,cy:x.y,class:state.sel&&x.sgg!==state.sel?'dim':''},g);c._r=dotR(x);c._x=x}
+  sizeDots();
+  $('#mapNote').textContent+=` 주황 점은 ${KIND_NM[state.skind]} ${fmtInt(list.length)}곳이고, 크기가 학생 수예요(점에 마우스를 올리면 학교 정보).`;
+}
+function showDotTip(e,x){const v=x.h&&x.h.vacRef,P=se=>v&&v[se]?vacParts(v,se).map(q=>`${shortDay(q[0])}~${shortDay(q[1])}`).join(', '):'–',r=regionsBy[x.sgg];
+  showAt(e,`<b>${x.name}</b>${x.br?' (분교)':''}<br>${r?r.sidonm+' '+r.name:''}<br>학생 <b>${x.stu!=null?fmtInt(x.stu)+'명':'–'}</b>${x.h&&x.h.cls?` · ${fmtInt(x.h.cls)}학급`:''}<br>겨울방학 ${P('w')}<br>여름방학 ${P('s')}${r&&r.km!=null?`<br>경주까지 ${Math.round(r.km)}km`:''}`)}
 // 시군구 중심점(면적 가중)과 경주까지 직선거리(km). 지도 좌표는 면적(km²)으로 축척을 맞춤
 const HOME='47130';
 function calcDistance(){
@@ -746,7 +768,7 @@ async function loadSchool(){
   if(idx.students&&idx.students.length){try{
     const st=await getJSON(`data/school/students_${Math.max(...idx.students)}.json`),key=x=>`${x.sgg}|${x.kind}|${x.name}`,m={};st.by={};
     for(const x of st.schools){if(!x.sgg)continue;(st.by[x.sgg]=st.by[x.sgg]||[]).push(x);m[key(x)]=x}
-    for(const x of d.schools){const h=m[key(x)];if(h){x.stu=h.stu;x.cls=h.cls;h.m=1}}
+    for(const x of d.schools){const h=m[key(x)];if(h){x.stu=h.stu;x.cls=h.cls;h.m=1;h.vacRef=x}}
     STU=st;
   }catch(e){}}
   d.vacH=d.schools.some(x=>x.kind==='h');d.hasH=d.vacH||!!(STU&&STU.kinds.includes('h'));if(!d.hasH&&state.skind==='h')state.skind='e';SCH=d;
@@ -1042,6 +1064,7 @@ async function setTopic(t){
   if(t==='school'){
     try{await loadSchool()}catch(e){$('#mapNote').textContent='학교 방학 자료를 아직 받지 못했어요. 수집이 끝나면 볼 수 있어요.';return}
     if(view[2]<fullView[2]/4.5)fitTo(state.sido);
+    if(dotsOn)try{await loadLoc()}catch(e){dotsOn=false}
   }
   state.topic=t;state.dong=null;state.sortKey='v';state.sortAsc=false;render();
 }
@@ -1094,7 +1117,7 @@ function render(){
   syncFilters();
   if(sc){const vals=paintMap();renderSchoolTiles();renderSchoolDetail();renderRank(vals);renderSchoolTable(vals);}
   else{const vals=paintMap();renderTiles();renderDetail();renderRank(vals);renderTable(vals);}
-  renderSchoolList();renderAdCalendar();renderTargets();
+  renderSchoolList();renderAdCalendar();renderTargets();renderDots();
   document.querySelectorAll('#rankDir button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===state.rankDir));
 }
 
@@ -1131,7 +1154,8 @@ async function init(){
   $('#play').onclick=()=>{if(playT){stopPlay();render()}else startPlay()};
   $('#reset').onclick=()=>{stopPlay();state={...state,topic:'pop',metric:'tot',month:POP.latest,sido:'',sel:null,dong:null,cmp:[],q:''};$('#q').value='';$('#month').value=POP.latest;$('#sido').value='';fitTo('');render()};
   $('#q').oninput=e=>{state.q=e.target.value;render()};
-  $('#saveCsv').onclick=saveCsv;$('#saveSch').onclick=saveSchoolCsv;$('#saveTgt').onclick=saveTargetCsv;$('#tgtKm').onchange=renderTargets;
+  $('#saveCsv').onclick=saveCsv;$('#saveSch').onclick=saveSchoolCsv;
+  $('#dotBtn').onclick=async()=>{dotsOn=!dotsOn;if(dotsOn){try{await loadLoc()}catch(e){dotsOn=false}}writeHash();renderDots()};$('#saveTgt').onclick=saveTargetCsv;$('#tgtKm').onchange=renderTargets;
   $('#adSeason').querySelectorAll('button').forEach(b=>b.onclick=()=>{adSeason=b.dataset.s;renderAdCalendar()});
   $('#schSort').querySelectorAll('button').forEach(b=>b.onclick=()=>{schSort=b.dataset.s;renderSchoolList()});
   let sqT;$('#sq').oninput=()=>{clearTimeout(sqT);sqT=setTimeout(renderSchoolList,200)};
