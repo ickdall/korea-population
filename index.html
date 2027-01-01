@@ -38,7 +38,7 @@ main{max-width:1400px;margin:0 auto;padding:0 24px 40px}
 .card .sub{color:var(--ink2);font-size:12px;margin:0 0 10px}
 [hidden]{display:none!important}
 .filters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:12px 0}
-.filters label{color:var(--ink2);font-size:12px;display:flex;align-items:center;gap:6px}
+.filters label,label.ctl{color:var(--ink2);font-size:12px;display:flex;align-items:center;gap:6px}
 select,input[type=search]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
 .seg{display:flex;flex-wrap:wrap;gap:4px}
 .seg button{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 12px;cursor:pointer}
@@ -86,6 +86,8 @@ tbody tr.on{background:var(--hover);font-weight:600}
 .note{color:var(--ink2);font-size:12px}
 input[type=date]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:5px 8px}
 .slist{max-height:300px;overflow:auto}
+.heat{overflow-x:auto;margin-top:8px}.heat svg text{font-size:11px;fill:var(--ink2)}.heat svg text.nm{fill:var(--ink)}
+#adLine{overflow-x:auto}#adLine svg text{font-size:11px;fill:var(--ink2)}
 .slist td:nth-child(n+2){text-align:right;white-space:nowrap}
 .onv{color:var(--c1);font-weight:600}
 .bars .b{display:grid;grid-template-columns:120px 1fr 80px;gap:8px;align-items:center;font-size:12px;padding:2px 0;cursor:pointer;border-radius:6px}
@@ -194,6 +196,19 @@ footer a{color:inherit}
           <div class="row"><input type="search" id="q" placeholder="지역 검색" aria-label="지역 검색"><button class="btn" id="saveCsv" type="button" title="지금 표를 엑셀에서 열 수 있는 CSV로 저장해요">CSV 저장</button></div></div>
         <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
       </div>
+      <div class="card" id="adCard" hidden>
+        <div class="row"><div><h2 id="adTitle">광고 타이밍 달력</h2><p class="sub" id="adSub"></p></div>
+          <div class="seg" id="adSeason" role="group" aria-label="방학"><button type="button" data-s="w">겨울방학</button><button type="button" data-s="s">여름방학</button></div></div>
+        <div id="adLine"></div>
+        <div id="adHeat" class="heat"></div>
+        <p class="note" id="adNote"></p>
+      </div>
+      <div class="card" id="tgtCard" hidden>
+        <div class="row"><div><h2 id="tgtTitle">광고 집행 후보 지역</h2><p class="sub" id="tgtSub"></p></div>
+          <div class="row"><label class="ctl">경주에서 <select id="tgtKm"><option value="50">50km 안</option><option value="80">80km 안</option><option value="100" selected>100km 안</option><option value="150">150km 안</option><option value="9999">거리 제한 없음</option></select></label><button class="btn" id="saveTgt" type="button">CSV 저장</button></div></div>
+        <div class="tablewrap"><table id="ttbl"><thead></thead><tbody></tbody></table></div>
+        <p class="note">학생 수는 학교알리미 공시(4월 1일 기준)의 초·중·고 합계, 겨울방학 시작은 초·중학교 학생 절반이 방학에 들어간 날이에요(고등학교 방학은 아직 자료가 없어요). 0~9세는 주민등록 인구예요. 주는 그 날이 들어 있는 주의 월요일 날짜예요.</p>
+      </div>
       <div class="card" id="schCard" hidden>
         <div class="row"><div><h2 id="schTitle">학교 목록</h2><p class="sub" id="schSub"></p></div>
           <div class="row"><div class="seg" id="schSort" role="group" aria-label="학교 순서"><button type="button" data-s="stu">학생 많은 순</button><button type="button" data-s="w">겨울방학 빠른 순</button><button type="button" data-s="km">경주에서 가까운 순</button></div>
@@ -215,7 +230,7 @@ footer a{color:inherit}
 const OWNER='ickdall', REPO='korea-population', BRANCH='master';
 const RAW=`https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/`;
 const $=s=>document.querySelector(s);
-const NF=7; // [tot,male,feml,a0_19,a60,hh,f20_39]
+const NF=9; // [tot,male,feml,a0_19,a60,hh,f20_39,a0_9,a30_49] (뒤 둘은 연령 자료가 있는 달만, 불러올 때 채움)
 const AGE_LABELS=['0~9세','10~19세','20~29세','30~39세','40~49세','50~59세','60~69세','70~79세','80~89세','90~99세','100세 이상'];
 const nf=new Intl.NumberFormat('ko-KR');
 const fmtInt=v=>v==null||isNaN(v)?'–':nf.format(Math.round(v));
@@ -234,6 +249,9 @@ const METRICS=[
   {id:'chgn',get name(){return state.back===12?'1년 인구 증감':`${state.back/12}년 인구 증감`},short:'증감(명)',unit:'명',kind:'div',val:(s,a,p)=>s&&p?s[0]-p[0]:null,fmt:v=>v==null||isNaN(v)?'–':(v>0?'+':v<0?'−':'')+fmtInt(Math.abs(v))+'명'},
   {id:'a65',name:'60세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'a0',name:'0~19세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[3]!=null?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
+  {id:'kid',name:'0~9세 인구',unit:'명',kind:'seq',val:s=>s&&s[7]!=null?s[7]:null,fmt:fmtInt,sfmt:fmtCompact,note:'어린 자녀가 있는 가족이 많은 곳을 볼 때 써요. 연령 자료가 있는 달만 나와요.'},
+  {id:'kidr',name:'0~9세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[7]!=null?s[7]/s[0]*100:null,fmt:v=>fmtPct(v)},
+  {id:'fam',name:'30~40대 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[8]!=null?s[8]/s[0]*100:null,fmt:v=>fmtPct(v),note:'부모 세대(30~49세) 비율이에요.'},
   {id:'sex',name:'성비',unit:'',kind:'seq',val:s=>s&&s[2]?s[1]/s[2]*100:null,fmt:v=>v==null?'–':v.toFixed(1)+' (여 100명당 남)'},
   {id:'ext',name:'소멸위험지수',short:'소멸위험',unit:'',kind:'seq',rev:true,val:s=>s&&s[4]&&s[6]!=null?s[6]/s[4]:null,fmt:v=>v==null||!isFinite(v)?'–':v.toFixed(2),
    note:'20~39세 여성 ÷ 60세 이상 인구. 낮을수록 위험해요. 공식 지수는 65세 이상으로 나누지만 자료가 10세 단위라 60세 이상을 써서 공식 값보다 낮게 나와요.'},
@@ -297,10 +315,10 @@ function sumRows(codes,mi){
 function scopeRow(mi){
   if(state.sel)return rowAt(state.sel,mi);
   const SS=POP.sido_series||{},list=state.sido?(GROUPS[state.sido]?GROUPS[state.sido].sido:[state.sido]):Object.keys(SS);
-  let out=[0,0,0,null,null,0,null],any=false;
+  let out=[0,0,0,null,null,0,null,null,null],any=false;
   for(const sd of list){const r=SS[sd]&&SS[sd][mi];if(!r)return sumRows(scopeCodes(),mi);any=true;for(const i of [0,1,2,5])out[i]=r[i]==null||out[i]==null?null:out[i]+r[i]}
   if(!any)return sumRows(scopeCodes(),mi);
-  const reg=sumRows(scopeCodes(),mi);if(reg){out[3]=reg[3];out[4]=reg[4];out[6]=reg[6]}
+  const reg=sumRows(scopeCodes(),mi);if(reg){out[3]=reg[3];out[4]=reg[4];out[6]=reg[6];out[7]=reg[7];out[8]=reg[8]}
   return out;
 }
 function scopeCodes(){
@@ -585,7 +603,7 @@ function renderDetail(){
   const rows=[
     ['총인구',s?fmtInt(s[0])+'명':'–'],['남자 / 여자',s?`${fmtInt(s[1])} / ${fmtInt(s[2])}`:'–'],
     ['면적',a?a.toLocaleString('ko-KR',{maximumFractionDigits:1})+'㎢':'–'],['인구밀도',s&&a?fmtInt(s[0]/a)+'명/㎢':'–'],
-    ['0~19세 비율',s&&s[3]!=null?fmtPct(s[3]/s[0]*100):'–'],['60세 이상 비율',s&&s[4]!=null?fmtPct(s[4]/s[0]*100):'–'],['소멸위험지수',s&&s[4]&&s[6]!=null?(s[6]/s[4]).toFixed(2):'–'],
+    ['0~19세 비율',s&&s[3]!=null?fmtPct(s[3]/s[0]*100):'–'],...(s&&s[7]!=null?[['0~9세 인구',`${fmtInt(s[7])}명 (${fmtPct(s[7]/s[0]*100)})`],['30~40대 비율',fmtPct(s[8]/s[0]*100)]]:[]),['60세 이상 비율',s&&s[4]!=null?fmtPct(s[4]/s[0]*100):'–'],['소멸위험지수',s&&s[4]&&s[6]!=null?(s[6]/s[4]).toFixed(2):'–'],
   ];
   $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table>`+dongFlowHTML();
   $('#kv').querySelectorAll('[data-flow]').forEach(b=>b.onclick=()=>{stopPlay();state.metric='chgn';if(state.sel)fitRegion(state.sel);render()});
@@ -743,6 +761,82 @@ function scopeSchools(codes){
 }
 // 학생 수로 가중한 겨울방학 시작일(학생 절반이 방학을 시작한 날)
 function wStartByStu(list){const a=list.filter(x=>x.w&&x.stu).map(x=>[x.w[0],x.stu]).sort((p,q)=>p[0]-q[0]);const t=a.reduce((s,p)=>s+p[1],0)/2;let c=0;for(const[d,n]of a){c+=n;if(c>=t)return d}return null}
+// ---------- 광고 타이밍 달력: 날마다 방학 중인 '학생' 비율(학생 수로 가중) ----------
+let adSeason='w';
+const AD_WIN={w:['1215','0210'],s:['0710','0831']};
+function adRange(se){const y=SCH.ay,[a,b]=AD_WIN[se];return se==='w'?[dn(`${y}${a}`),dn(`${y+1}${b}`)]:[dn(`${y}${a}`),dn(`${y}${b}`)]}
+function stuOnRate(list,se,d){let t=0,o=0;for(const x of list){if(!x[se]||!x.stu)continue;t+=x.stu;if(onVac(x,se,d))o+=x.stu}return t?{r:o/t*100,o,t}:null}
+function stuStart(list,se){const a=list.filter(x=>x[se]&&x.stu).map(x=>[x[se][0],x.stu]).sort((p,q)=>p[0]-q[0]);const t=a.reduce((s,p)=>s+p[1],0)/2;let c=0;for(const[d,n]of a){c+=n;if(c>=t)return d}return null}
+function weekLabel(d){const w=d-(new Date(d*864e5).getUTCDay()+6)%7,t=new Date(w*864e5);return`${t.getUTCMonth()+1}/${t.getUTCDate()} 주`}
+function renderAdCalendar(){
+  const card=$('#adCard');card.hidden=state.topic!=='school';if(card.hidden)return;
+  const se=adSeason,[a,b]=adRange(se),SE=se==='w'?'겨울':'여름';
+  document.querySelectorAll('#adSeason button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===se));
+  // 행: 시도를 고르지 않았으면 시도, 시도·권역이면 시군구
+  const bySido=!state.sido&&!state.sel,codes=schoolScopeCodes();
+  let rows=bySido?GEO.sido.map(sd=>({name:sidoShort(sd.name),codes:GEO.regions.filter(r=>r.sido===sd.code).map(r=>r.code)}))
+    :codes.map(c=>({name:(GROUPS[state.sido]?sidoShort(regionsBy[c].sidonm)+' ':'')+regionsBy[c].name,codes:[c],km:regionsBy[c].km}));
+  rows.forEach(r=>{r.list=schoolsIn(r.codes);r.stu=r.list.reduce((s,x)=>s+(x[se]&&x.stu?x.stu:0),0);r.st=stuStart(r.list,se)});
+  rows=rows.filter(r=>r.stu>0).sort((p,q)=>p.st-q.st||q.stu-p.stu);
+  $('#adTitle').textContent=`${scopeName()} ${SE}방학 광고 타이밍 달력`;
+  if(!STU||!rows.length){$('#adSub').textContent='';$('#adLine').innerHTML='';$('#adHeat').innerHTML=`<p class="note">${KIND_NM[state.skind]} ${SE}방학 자료와 학생 수가 함께 있는 학교가 없어요.</p>`;$('#adNote').textContent='';return}
+  const all=rows.flatMap(r=>r.list),tot=all.reduce((s,x)=>s+(x[se]&&x.stu?x.stu:0),0);
+  $('#adSub').textContent=`${KIND_NM[state.skind]} 학생 ${fmtInt(tot)}명 기준 · 날마다 방학 중인 학생 비율 · 칸이 진할수록 방학 중인 학생이 많아요`;
+  const W=Math.max(($('#adCard').clientWidth||900)-40,560),LW=bySido?70:150,n=b-a+1,cw=(W-LW-60)/n,x=d=>LW+(d-a)*cw;
+  // 위: 범위 전체 방학 중 학생 수
+  {const H=150,mt=10,mb=22,pts=[];let mx=0;for(let d=a;d<=b;d++){const v=stuOnRate(all,se,d);pts.push({d,v});if(v&&v.o>mx)mx=v.o}
+   const y=v=>mt+(1-v/(mx||1))*(H-mt-mb),svg=el('svg',{width:W,height:H,role:'img','aria-label':'방학 중인 학생 수'});
+   for(const t of [0,.5,1]){el('line',{x1:LW,x2:LW+n*cw,y1:y(mx*t),y2:y(mx*t),class:'gridl'},svg);const tx=el('text',{x:LW-6,y:y(mx*t)+4,'text-anchor':'end'},svg);tx.textContent=fmtCompact(mx*t)+'명'}
+   let pa=`M${x(a)} ${y(0)}`;for(const q of pts)pa+=`L${(x(q.d)+cw/2).toFixed(1)} ${y(q.v?q.v.o:0).toFixed(1)}`;pa+=`L${x(b)+cw} ${y(0)}Z`;
+   el('path',{d:pa,fill:'var(--s2)',stroke:'none'},svg);
+   let pl='';pts.forEach((q,k)=>pl+=(k?'L':'M')+(x(q.d)+cw/2).toFixed(1)+' '+y(q.v?q.v.o:0).toFixed(1));el('path',{d:pl,fill:'none',stroke:'var(--s5)','stroke-width':2},svg);
+   el('line',{x1:LW,x2:LW+n*cw,y1:H-mb,y2:H-mb,stroke:'var(--axis)'},svg);
+   for(let d=a;d<=b;d++){const t=new Date(d*864e5);if(t.getUTCDay()===1){const tx=el('text',{x:x(d),y:H-6,'text-anchor':'start'},svg);tx.textContent=`${t.getUTCMonth()+1}/${t.getUTCDate()}`}}
+   const ch=el('line',{y1:mt,y2:H-mb,stroke:'var(--axis)',visibility:'hidden'},svg),hit=el('rect',{x:LW,y:mt,width:n*cw,height:H-mt-mb,fill:'transparent'},svg);
+   hit.addEventListener('pointermove',e=>{const r=svg.getBoundingClientRect(),d=Math.max(a,Math.min(b,a+Math.floor((e.clientX-r.left-LW)/cw))),q=pts[d-a].v;ch.setAttribute('x1',x(d)+cw/2);ch.setAttribute('x2',x(d)+cw/2);ch.setAttribute('visibility','visible');
+     showAt(e,`<b>${fmtDay(d)} (${'일월화수목금토'[new Date(d*864e5).getUTCDay()]})</b><br>방학 중 학생 <b>${q?fmtInt(q.o):'–'}명</b> (${q?fmtPct(q.r,0):'–'})`)});
+   hit.addEventListener('pointerleave',()=>{ch.setAttribute('visibility','hidden');hideTip()});
+   $('#adLine').innerHTML='';$('#adLine').appendChild(svg);}
+  // 아래: 지역 × 날짜 열지도
+  const rh=22,mt=22,H=mt+rows.length*rh+4,svg=el('svg',{width:W,height:H,role:'img','aria-label':'지역별 방학 중인 학생 비율'});
+  const shade=v=>v==null?'var(--nodata)':v<5?'var(--surface)':`var(--s${Math.min(7,1+Math.floor(v/100*6.99))})`;
+  for(let d=a;d<=b;d++){const t=new Date(d*864e5);if(t.getUTCDay()===1){const tx=el('text',{x:x(d),y:14},svg);tx.textContent=`${t.getUTCMonth()+1}/${t.getUTCDate()}`;el('line',{x1:x(d),x2:x(d),y1:mt-4,y2:H,stroke:'var(--grid)'},svg)}}
+  rows.forEach((r,i)=>{const yy=mt+i*rh;r.cells=[];
+    const nm=el('text',{x:LW-8,y:yy+rh/2+4,'text-anchor':'end',class:'nm'},svg);nm.textContent=r.name;
+    el('rect',{x:LW,y:yy+2,width:n*cw,height:rh-4,fill:'var(--nodata)',rx:3},svg);
+    for(let d=a;d<=b;d++){const v=stuOnRate(r.list,se,d);r.cells.push(v);if(v&&v.r>=5)el('rect',{x:x(d),y:yy+2,width:cw+.5,height:rh-4,fill:shade(v.r)},svg)}
+    const st=el('text',{x:LW+n*cw+6,y:yy+rh/2+4},svg);st.textContent=r.st?shortDay(r.st):'';
+  });
+  const hit=el('rect',{x:LW,y:mt,width:n*cw,height:rows.length*rh,fill:'transparent'},svg);
+  hit.addEventListener('pointermove',e=>{const bx=svg.getBoundingClientRect(),d=Math.max(a,Math.min(b,a+Math.floor((e.clientX-bx.left-LW)/cw))),i=Math.max(0,Math.min(rows.length-1,Math.floor((e.clientY-bx.top-mt)/rh))),r=rows[i],v=r.cells[d-a];
+    showAt(e,`<b>${r.name}</b> · ${fmtDay(d)}<br>방학 중 학생 <b>${v?fmtPct(v.r,0):'–'}</b> (${v?fmtInt(v.o):'–'} / ${fmtInt(r.stu)}명)<br>학생 절반이 방학 시작: ${r.st?fmtDay(r.st):'–'}${r.km!=null?`<br>경주까지 ${Math.round(r.km)}km`:''}`)});
+  hit.addEventListener('pointerleave',hideTip);
+  $('#adHeat').innerHTML='';$('#adHeat').appendChild(svg);
+  $('#adNote').textContent=`오른쪽 날짜는 그 지역 학생 절반이 방학에 들어간 날이고, 그 순서로 줄을 세웠어요. 색: 방학 중인 학생 비율(옅음 5% → 진함 100%). ${bySido?'시도를 고르면 시군구별로 나와요. ':''}학교가 학사일정을 올리지 않은 학교는 빠져요.`;
+}
+function showAt(e,html){const tip=$('#tip');tip.innerHTML=html;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=(e.clientY+14)+'px'}
+// ---------- 광고 집행 후보 지역 ----------
+function renderTargets(){
+  const card=$('#tgtCard');card.hidden=state.topic!=='school'||!STU;if(card.hidden)return;
+  const lim=+$('#tgtKm').value,mi=monthIdx[POP.ages_month||POP.latest];
+  const rows=GEO.regions.filter(r=>sidoIn(r.sido)&&r.km!=null&&r.km<=lim).map(r=>{
+    const k={e:0,m:0,h:0};for(const x of STU.by[r.code]||[])k[x.kind]+=x.stu;
+    const vs=(SCH.by[r.code]||[]).filter(x=>x.kind!=='h'),st=stuStart(vs,'w'),ag=POP.ages&&POP.ages[r.code];
+    return{r,km:r.km,...k,sum:k.e+k.m+k.h,st,kid:ag?ag.m[0]+ag.f[0]:null}}).filter(o=>o.sum>0).sort((p,q)=>q.sum-p.sum);
+  const S=rows.reduce((s,o)=>s+o.sum,0);
+  $('#tgtSub').textContent=`${sidoName()} · 경주에서 ${lim>=9999?'거리 제한 없음':lim+'km 안'} · 시군구 ${rows.length}곳 · 학생 ${fmtInt(S)}명 · 학생 많은 순`;
+  $('#ttbl thead').innerHTML='<tr><th>순위</th><th>시도</th><th>시군구</th><th>경주까지</th><th>초등</th><th>중학</th><th>고등</th><th>학생 합계</th><th>누적 비율</th><th>0~9세</th><th>겨울방학 시작</th><th>주</th></tr>';
+  let cum=0;
+  $('#ttbl tbody').innerHTML=rows.map((o,i)=>{cum+=o.sum;o.cum=cum/S*100;return`<tr data-c="${o.r.code}"><td>${i+1}</td><td>${sidoShort(o.r.sidonm)}</td><td>${o.r.name}</td><td>${Math.round(o.km)}km</td><td>${fmtInt(o.e)}</td><td>${fmtInt(o.m)}</td><td>${fmtInt(o.h)}</td><td><b>${fmtInt(o.sum)}</b></td><td>${fmtPct(o.cum,0)}</td><td>${o.kid!=null?fmtInt(o.kid):'–'}</td><td>${o.st?shortDay(o.st):'–'}</td><td>${o.st?weekLabel(o.st):'–'}</td></tr>`}).join('');
+  $('#ttbl tbody').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>selectRegion(tr.dataset.c));
+  card._rows=rows;
+}
+function saveTargetCsv(){
+  const rows=$('#tgtCard')._rows||[],head=['순위','시도','시군구','경주까지(km)','초등 학생','중학 학생','고등 학생','학생 합계','누적 비율(%)','0~9세 인구','겨울방학 시작(초·중 학생 절반)','주'];
+  const body=rows.map((o,i)=>[i+1,o.r.sidonm,o.r.name,Math.round(o.km),o.e,o.m,o.h,o.sum,o.cum.toFixed(1),o.kid??'',o.st?dnISO(o.st):'',o.st?weekLabel(o.st):'']);
+  const esc=v=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
+  download(`광고후보지역_${sidoName()}_${$('#tgtKm').value}km.csv`,new Blob(['\ufeff'+[head,...body].map(r=>r.map(v=>esc(String(v))).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+}
 let schSort='stu';
 function renderSchoolList(){
   const card=$('#schCard');card.hidden=state.topic!=='school';if(card.hidden)return;
@@ -1000,7 +1094,7 @@ function render(){
   syncFilters();
   if(sc){const vals=paintMap();renderSchoolTiles();renderSchoolDetail();renderRank(vals);renderSchoolTable(vals);}
   else{const vals=paintMap();renderTiles();renderDetail();renderRank(vals);renderTable(vals);}
-  renderSchoolList();
+  renderSchoolList();renderAdCalendar();renderTargets();
   document.querySelectorAll('#rankDir button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===state.rankDir));
 }
 
@@ -1011,7 +1105,8 @@ async function init(){
     const em=$('#empty');em.hidden=false;em.innerHTML='인구 데이터를 아직 받지 못했어요. 공공데이터포털 API 키(<code>DATA_GO_KR_KEY</code>)를 넣고 수집을 실행하면 지도가 나타나요.';
     return;
   }
-  GEO.regions.forEach(r=>regionsBy[r.code]=r);calcDistance();POP.months.forEach((m,i)=>monthIdx[m]=i);
+  GEO.regions.forEach(r=>regionsBy[r.code]=r);calcDistance();
+  {const ai=POP.months.indexOf(POP.ages_month);if(ai>=0&&POP.ages)for(const[c,a]of Object.entries(POP.ages)){const r=POP.series[c]&&POP.series[c][ai];if(r){r[7]=a.m[0]+a.f[0];r[8]=a.m[3]+a.f[3]+a.m[4]+a.f[4]}}}POP.months.forEach((m,i)=>monthIdx[m]=i);
   readHash();
   if(!monthIdx.hasOwnProperty(state.month))state.month=POP.latest;
   if(state.sel&&!regionsBy[state.sel])state.sel=null;
@@ -1036,7 +1131,8 @@ async function init(){
   $('#play').onclick=()=>{if(playT){stopPlay();render()}else startPlay()};
   $('#reset').onclick=()=>{stopPlay();state={...state,topic:'pop',metric:'tot',month:POP.latest,sido:'',sel:null,dong:null,cmp:[],q:''};$('#q').value='';$('#month').value=POP.latest;$('#sido').value='';fitTo('');render()};
   $('#q').oninput=e=>{state.q=e.target.value;render()};
-  $('#saveCsv').onclick=saveCsv;$('#saveSch').onclick=saveSchoolCsv;
+  $('#saveCsv').onclick=saveCsv;$('#saveSch').onclick=saveSchoolCsv;$('#saveTgt').onclick=saveTargetCsv;$('#tgtKm').onchange=renderTargets;
+  $('#adSeason').querySelectorAll('button').forEach(b=>b.onclick=()=>{adSeason=b.dataset.s;renderAdCalendar()});
   $('#schSort').querySelectorAll('button').forEach(b=>b.onclick=()=>{schSort=b.dataset.s;renderSchoolList()});
   let sqT;$('#sq').oninput=()=>{clearTimeout(sqT);sqT=setTimeout(renderSchoolList,200)};
   $('#savePng').onclick=()=>savePng().catch(()=>alert('그림을 만들지 못했어요.'));
