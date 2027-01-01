@@ -24,7 +24,7 @@ def get(url, timeout=40):
 # 1) API 목록 페이지에서 apiType 설명 찾기
 for page in ["http://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do", "https://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do"]:
     try:
-        t = get(page)
+        t = get(page, 20)
         txt = html.unescape(re.sub(r"<[^>]+>", " ", t))
         txt = re.sub(r"\s+", " ", txt)
         for m in re.finditer(r"apiType", txt):
@@ -40,13 +40,19 @@ for page in ["http://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do", "https://www.
 # 2) apiType 값을 차례로 시험 (경주시 초등학교)
 base = "https://www.schoolinfo.go.kr/openApi.do"
 for scheme in ("http", "https"):
+    errs = 0
     for code in ["0", "1"] + [f"{i:02d}" for i in range(0, 100)]:
+        if errs >= 4:
+            print("too many errors, stop")
+            break
         q = {"apiKey": KEY, "apiType": code, "sidoCode": "47", "sggCode": "47130", "schulKndCode": "02"}
         url = base.replace("https", scheme) + "?" + urllib.parse.urlencode(q)
         try:
-            t = get(url, 30)
+            t = get(url, 15)
+            errs = 0
         except Exception as e:
             print(scheme, code, "ERR", str(e)[:80])
+            errs += 1
             continue
         try:
             d = json.loads(t)
