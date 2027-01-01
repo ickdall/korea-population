@@ -101,6 +101,11 @@ footer a{color:inherit}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--border);border-radius:999px;padding:2px 4px 2px 8px}
 .chip i{width:10px;height:3px;border-radius:2px;display:inline-block}
+  .flow{margin-top:10px;border-top:1px solid var(--grid);padding-top:10px}
+.flow .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.flow .note{margin:2px 0 6px}
+.flow .fl{display:flex;flex-direction:column;margin:4px 0}
+.lnk{font:inherit;color:inherit;background:none;border:0;padding:0;text-decoration:underline;text-decoration-color:var(--axis);cursor:pointer}
 #sgantt h3{font-size:13px;font-weight:650;margin:14px 0 2px}
 #sgantt svg text{font-size:11px;fill:var(--ink2)}
 #sgantt svg text.nm{fill:var(--ink)}
@@ -134,6 +139,7 @@ footer a{color:inherit}
     <div class="seg" id="metric" role="group" aria-label="지표"></div>
     <label id="sdateL" hidden>날짜 <input type="date" id="sdate" aria-label="날짜"></label>
     <label id="monthL">기준월 <select id="month" aria-label="기준월"></select></label>
+    <label id="backL" hidden>비교 <select id="back" aria-label="비교 기간"><option value="12">1년 전</option><option value="24">2년 전</option><option value="36">3년 전</option><option value="48">4년 전</option></select></label>
     <button class="btn" id="play" type="button" aria-pressed="false" title="첫 달부터 최신 달까지 차례로 보여줘요">▶ 재생</button>
     <label>시도 <select id="sido" aria-label="시도"><option value="">전국</option></select></label>
     <button class="btn" id="reset" type="button">초기화</button>
@@ -145,7 +151,7 @@ footer a{color:inherit}
     <div class="tiles" id="tiles"></div>
     <div class="grid">
       <div class="card">
-        <div class="row"><div><h2 id="mapTitle">지도</h2><p class="sub" id="mapSub"></p></div></div>
+        <div class="row"><div><h2 id="mapTitle">지도</h2><p class="sub" id="mapSub"></p></div><button class="btn" id="savePng" type="button" title="지금 보는 지도와 범례를 그림(PNG)으로 저장해요">그림 저장</button></div>
         <div id="mapwrap">
           <svg id="map" role="img" aria-label="시군구별 지도"></svg>
           <div class="mapctl">
@@ -185,7 +191,7 @@ footer a{color:inherit}
       </div>
       <div class="card">
         <div class="row"><div><h2>전체 표</h2><p class="sub" id="tableSub"></p></div>
-          <input type="search" id="q" placeholder="지역 검색" aria-label="지역 검색"></div>
+          <div class="row"><input type="search" id="q" placeholder="지역 검색" aria-label="지역 검색"><button class="btn" id="saveCsv" type="button" title="지금 표를 엑셀에서 열 수 있는 CSV로 저장해요">CSV 저장</button></div></div>
         <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
       </div>
     </div>
@@ -194,6 +200,7 @@ footer a{color:inherit}
 <footer>
   <div>인구: 행정안전부 주민등록 인구통계(공공데이터포털 API) · 경계: 통계청 SGIS 행정동 경계(공공누리 제1유형), 가공 <a href="https://github.com/vuski/admdongkor">vuski/admdongkor</a></div>
   <div>학교 방학: 나이스 교육정보 개방 포털 학사일정(학교가 올린 일정 기준). </div>
+  <div id="status"></div>
   <div>주민등록 인구 기준이라 외국인은 포함되지 않아요. 일반구가 있는 시(수원·성남 등)는 구 단위로 나뉘어 있어요.</div>
 </footer>
 <div id="tip" role="tooltip"></div>
@@ -216,7 +223,8 @@ const ymLabel=ym=>{const[y,m]=ym.split('-');return`${y}년 ${+m}월`};
 const METRICS=[
   {id:'tot',name:'총인구',unit:'명',kind:'seq',val:(s)=>s?s[0]:null,fmt:fmtInt},
   {id:'dens',name:'인구밀도',unit:'명/㎢',kind:'seq',val:(s,a)=>s&&a?s[0]/a:null,fmt:v=>fmtInt(v)+'명/㎢'},
-  {id:'yoy',name:'전년 대비 증감률',unit:'%',kind:'div',val:(s,a,p)=>s&&p&&p[0]?(s[0]/p[0]-1)*100:null,fmt:v=>fmtSigned(v)},
+  {id:'yoy',get name(){return state.back===12?'전년 대비 증감률':`${state.back/12}년 전 대비 증감률`},short:'증감률',unit:'%',kind:'div',val:(s,a,p)=>s&&p&&p[0]?(s[0]/p[0]-1)*100:null,fmt:v=>fmtSigned(v)},
+  {id:'chgn',get name(){return state.back===12?'1년 인구 증감':`${state.back/12}년 인구 증감`},short:'증감(명)',unit:'명',kind:'div',val:(s,a,p)=>s&&p?s[0]-p[0]:null,fmt:v=>v==null||isNaN(v)?'–':(v>0?'+':v<0?'−':'')+fmtInt(Math.abs(v))+'명'},
   {id:'a65',name:'60세 이상 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[4]!=null?s[4]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'a0',name:'0~19세 비율',unit:'%',kind:'seq',val:s=>s&&s[0]&&s[3]!=null?s[3]/s[0]*100:null,fmt:v=>fmtPct(v)},
   {id:'sex',name:'성비',unit:'',kind:'seq',val:s=>s&&s[2]?s[1]/s[2]*100:null,fmt:v=>v==null?'–':v.toFixed(1)+' (여 100명당 남)'},
@@ -225,13 +233,16 @@ const METRICS=[
   {id:'pph',name:'세대당 인구',unit:'명',kind:'seq',val:s=>s&&s[5]?s[0]/s[5]:null,fmt:v=>v==null?'–':v.toFixed(2)+'명'},
 ];
 
-let GEO,POP,SCH=null,state={topic:'pop',skind:'e',smetric:'s_start',sdate:null,metric:'tot',month:null,sido:'',sel:null,dong:null,cmp:[],rankDir:'desc',sortKey:'v',sortAsc:false,q:''};
+let GEO,POP,SCH=null,state={topic:'pop',back:12,skind:'e',smetric:'s_start',sdate:null,metric:'tot',month:null,sido:'',sel:null,dong:null,cmp:[],rankDir:'desc',sortKey:'v',sortAsc:false,q:''};
+const BACKS=[12,24,36,48];
 let playT=null,fixedScale=null,availMetrics=[],popMeta='';
 let regionsBy={},monthIdx={},view=null,fullView=null;
 
 async function getJSON(name){
+  // 경계 파일(geo)은 거의 안 바뀌어서 브라우저 캐시를 그대로 씀. 인구·방학 자료는 5분마다 새로
+  const stat=/(^|\/)geo(_\d+)?\.json$/.test(name);
   for(const base of [RAW,'']){
-    try{const r=await fetch(base+name+(base?`?t=${Math.floor(Date.now()/3e5)}`:''),{cache:'no-cache'});if(r.ok)return await r.json()}catch(e){}
+    try{const r=await fetch(base+name+(base&&!stat?`?t=${Math.floor(Date.now()/3e5)}`:''),stat?{}:{cache:'no-cache'});if(r.ok)return await r.json()}catch(e){}
   }
   throw new Error(name+' 불러오기 실패');
 }
@@ -239,6 +250,7 @@ async function getJSON(name){
 function readHash(){
   const h=new URLSearchParams(location.hash.slice(1));
   if(h.get('m')&&METRICS.some(m=>m.id===h.get('m')))state.metric=h.get('m');
+  if(BACKS.includes(+h.get('bk')))state.back=+h.get('bk');
   if(h.get('ym'))state.month=h.get('ym');
   if(h.get('sido')!=null)state.sido=h.get('sido');
   if(h.get('sel'))state.sel=h.get('sel');
@@ -252,6 +264,7 @@ function readHash(){
 function writeHash(){
   const h=new URLSearchParams();
   if(state.metric!=='tot')h.set('m',state.metric);
+  if(state.back!==12&&['yoy','chgn'].includes(state.metric))h.set('bk',state.back);
   if(state.month&&state.month!==POP.latest)h.set('ym',state.month);
   if(state.sido)h.set('sido',state.sido);
   if(state.sel)h.set('sel',state.sel);
@@ -288,30 +301,30 @@ function areaOf(codes){return codes.reduce((a,c)=>a+(regionsBy[c]?.area||0),0)}
 function metric(){return state.topic==='school'?SMETRICS.find(m=>m.id===state.smetric):METRICS.find(m=>m.id===state.metric)}
 function valueFor(codes,mi){
   const m=metric(),s=codes.length===1?rowAt(codes[0],mi):sumRows(codes,mi);
-  const p=mi>=12?(codes.length===1?rowAt(codes[0],mi-12):sumRows(codes,mi-12)):null;
+  const B=state.back,p=mi>=B?(codes.length===1?rowAt(codes[0],mi-B):sumRows(codes,mi-B)):null;
   return m.val(s,areaOf(codes),p);
 }
 
-function scopeValue(mi){const m=metric();return m.val(scopeRow(mi),areaOf(scopeCodes()),mi>=12?scopeRow(mi-12):null)}
+function scopeValue(mi){const m=metric(),B=state.back;return m.val(scopeRow(mi),areaOf(scopeCodes()),mi>=B?scopeRow(mi-B):null)}
 // 재생할 때는 모든 달을 합친 기준으로 색을 고정 (달마다 색 기준이 바뀌지 않게)
 function allMonthValues(){
   const out=[];for(let mi=0;mi<POP.months.length;mi++)for(const r of GEO.regions)if(!state.sido||r.sido===state.sido)out.push(valueFor([r.code],mi));
   return out;
 }
 // ---------- 색 구간 ----------
-function shortFmt(m,v){if(m.sfmt)return m.sfmt(v);return m.id==='tot'||m.id==='dens'?fmtCompact(v):m.id==='pph'||m.id==='ext'?v.toFixed(2):m.id==='yoy'?(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1)+'%':v.toFixed(1)+(m.unit==='%'?'%':'')}
+function shortFmt(m,v){if(m.sfmt)return m.sfmt(v);if(m.id==='chgn')return(v>0?'+':v<0?'−':'')+fmtCompact(Math.abs(v));return m.id==='tot'||m.id==='dens'?fmtCompact(v):m.id==='pph'||m.id==='ext'?v.toFixed(2):m.id==='yoy'?(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1)+'%':v.toFixed(1)+(m.unit==='%'?'%':'')}
 function makeScale(values){
   const m=metric(),vs=values.filter(v=>v!=null&&isFinite(v)).sort((a,b)=>a-b);
   if(!vs.length)return{color:()=>null,bins:[]};
   if(m.kind==='div'){
     const mx=Math.max(Math.abs(vs[0]),Math.abs(vs[vs.length-1]));
     const q=p=>vs[Math.min(vs.length-1,Math.floor(p*(vs.length-1)))];
-    let t=Math.max(Math.abs(q(.1)),Math.abs(q(.9)),.1);
-    const nice=[.25,.5,1,1.5,2,3,5,10,20];t=nice.find(n=>n>=t)||t;
+    let t=Math.max(Math.abs(q(.1)),Math.abs(q(.9)),m.unit==='%'?.1:10);
+    const nice=m.unit==='%'?[.25,.5,1,1.5,2,3,5,10,20]:[10,20,50,100,200,500,1e3,2e3,5e3,1e4,2e4,5e4,1e5];t=nice.find(n=>n>=t)||t;
     const e=[-t,-t/2,-t/6,t/6,t/2,t];
     const cols=['--d1','--d2','--d3','--d0','--d5','--d6','--d7'];
     const color=v=>{if(v==null||!isFinite(v))return null;let i=0;while(i<e.length&&v>=e[i])i++;return`var(${cols[i]})`};
-    const lab=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(Math.abs(x)<1?2:1)+'%';
+    const lab=x=>m.unit==='%'?(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(Math.abs(x)<1?2:1)+'%':(x>0?'+':x<0?'−':'')+fmtCompact(Math.abs(x));
     const bins=cols.map((c,i)=>({c:`var(${c})`,label:i===0?`< ${lab(e[0])}`:i===cols.length-1?`≥ ${lab(e[5])}`:`${lab(e[i-1])} ~ ${lab(e[i])}`}));
     return{color,bins,edges:e};
   }
@@ -378,7 +391,7 @@ function fitTo(sido){
 function showTip(e,c){
   const r=regionsBy[c],mi=monthIdx[state.month],m=metric(),v=valueFor([c],mi),s=rowAt(c,mi);
   const tip=$('#tip');
-  tip.innerHTML=`<b>${r.sidonm} ${r.name}</b><br>${m.name}: <b>${m.fmt(v)}</b>`+(m.id!=='tot'&&s?`<br><span class="k">총인구</span> ${fmtInt(s[0])}명`:'')+(!s?'<br><span class="k">이 달 데이터 없음</span>':dongEst(c,state.month)?'<br><span class="k">동이 나뉘기 전 달이라 추정값</span>':'');
+  tip.innerHTML=`<b>${r.sidonm} ${r.name}</b><br>${m.name}: <b>${m.fmt(v)}</b>`+(m.id!=='tot'&&s?`<br><span class="k">총인구</span> ${fmtInt(s[0])}명`:'')+(!s?'<br><span class="k">이 달 데이터 없음</span>':'');
   tip.style.display='block';
   const x=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8),y=Math.min(e.clientY+14,innerHeight-tip.offsetHeight-8);
   tip.style.left=x+'px';tip.style.top=y+'px';
@@ -387,7 +400,7 @@ function hideTip(){$('#tip').style.display='none'}
 
 // ---------- 읍면동 ----------
 // 일정 이상 확대하면 화면에 보이는 시도의 읍면동 경계·인구를 불러와 동 단위로 칠함
-const DONG_METRICS=['tot','dens','yoy','sex','pph'];
+const DONG_METRICS=['tot','dens','yoy','chgn','sex','pph'];
 const DONG={geo:{},pop:{},by:{},loading:{},fail:{}};
 let dongT=null,dongKey='';
 const ymShift=(ym,n)=>{let[y,m]=ym.split('-').map(Number);m+=n;while(m<1){m+=12;y--}while(m>12){m-=12;y++}return`${y}-${String(m).padStart(2,'0')}`};
@@ -402,6 +415,7 @@ function dongState(){
   if(!sds.length)return{on:false,why:sidosInView().some(sd=>DONG.loading[sd])?'읍면동 경계를 불러오는 중이에요.':''};
   if(!DONG_METRICS.includes(state.metric))return{on:false,why:'이 지표는 읍면동 자료가 없어서 시군구로 보여요(동 단위 연령 자료 없음).'};
   if(!sds.some(sd=>DONG.pop[sd].idx[state.month]!=null))return{on:false,why:`읍면동 자료는 ${ymLabel(DONG.pop[sds[0]].months[0])}부터 있어서 시군구로 보여요.`};
+  if(['yoy','chgn'].includes(state.metric)&&!sds.some(sd=>DONG.pop[sd].idx[ymShift(state.month,-state.back)]!=null))return{on:false,why:`읍면동 자료는 ${ymLabel(DONG.pop[sds[0]].months[0])}부터라 ${state.back/12}년 비교는 시군구로 보여요.`};
   return{on:true,sds};
 }
 function scheduleDong(){clearTimeout(dongT);dongT=setTimeout(checkDong,120)}
@@ -430,11 +444,11 @@ function dongRow(code,ym){
   return r?[r[0],r[1],r[2],null,null,r[3],null]:null;
 }
 function dongEst(code,ym){const d=DONG.by[code],p=d&&DONG.pop[d.sido],i=p&&p.idx[ym];return!!(p&&i!=null&&!(p.series[code]&&p.series[code][i])&&p.est&&p.est[code]&&p.est[code][ym])}
-function dongValue(code,ym){const d=DONG.by[code];return metric().val(dongRow(code,ym),d&&d.area,dongRow(code,ymShift(ym,-12)))}
+function dongValue(code,ym){const d=DONG.by[code];return metric().val(dongRow(code,ym),d&&d.area,dongRow(code,ymShift(ym,-state.back)))}
 function dongName(code){const d=DONG.by[code],r=regionsBy[d.sgg];return`${r?r.name+' ':''}${d.name}`}
 function showDongTip(e,c){
   const d=DONG.by[c],m=metric(),s=dongRow(c,state.month),tip=$('#tip'),r=regionsBy[d.sgg];
-  tip.innerHTML=`<b>${r?r.sidonm+' ':''}${dongName(c)}</b><br>${m.name}: <b>${m.fmt(dongValue(c,state.month))}</b>`+(m.id!=='tot'&&s?`<br><span class="k">총인구</span> ${fmtInt(s[0])}명`:'')+(!s?'<br><span class="k">이 달 데이터 없음</span>':'');
+  tip.innerHTML=`<b>${r?r.sidonm+' ':''}${dongName(c)}</b><br>${m.name}: <b>${m.fmt(dongValue(c,state.month))}</b>`+(m.id!=='tot'&&s?`<br><span class="k">총인구</span> ${fmtInt(s[0])}명`:'')+(!s?'<br><span class="k">이 달 데이터 없음</span>':dongEst(c,state.month)?'<br><span class="k">동이 나뉘기 전 달이라 추정값</span>':'');
   tip.style.display='block';
   tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=Math.min(e.clientY+14,innerHeight-tip.offsetHeight-8)+'px';
 }
@@ -475,7 +489,7 @@ function paintMap(){
   const nd=document.createElement('div');nd.className='sw nd';nd.innerHTML='<i></i><span>데이터 없음</span>';lg.appendChild(nd);
   $('#mapTitle').textContent=state.topic==='school'?`${KIND_NM[state.skind]} ${m.name} 지도`:`${m.name} 지도`;
   $('#mapSub').textContent=`${ymLabel(state.month)} 기준 · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} ${m.kind==='div'?'· 빨강=감소, 파랑=증가':m.rev?'· 진할수록 위험':'· 7구간(분위수), 색은 아래 범례 참고'}${fixedScale?' · 재생 중에는 전체 기간 기준 색':''}`;
-  if(dg)$('#mapSub').textContent=`${ymLabel(state.month)} 기준 · 읍면동 ${Object.keys(dg.vals).length}곳 · 7구간(분위수)`;
+  if(dg)$('#mapSub').textContent=`${ymLabel(state.month)} 기준 · 읍면동 ${Object.keys(dg.vals).length}곳 · ${m.kind==='div'?'빨강=감소, 파랑=증가':'7구간(분위수)'}`;
   if(state.topic==='school'){
     $('#mapSub').textContent=`${SCH.ay}학년도 · ${KIND_NM[state.skind]} · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} · 시군구마다 학교들의 가운데 값${m.id==='on'?'':' · 7구간(분위수)'}${fixedScale?' · 재생 중에는 기간 전체 기준 색':''}`;
     $('#mapNote').textContent=(st.why?st.why+' ':'')+m.note+' 지역을 누르면 오른쪽에 학교별 방학 날짜가 나와요.';
@@ -517,8 +531,23 @@ function renderDongDetail(){
   $('#pyrSub').textContent='읍면동';$('#pyr').innerHTML='<p class="note">읍면동 단위 연령 자료는 아직 없어요. 시군구를 고르면 피라미드가 나와요.</p>';
   // 추이: 동 자료가 있는 달
   const m=DONG_METRICS.includes(state.metric)?metric():METRICS[0],pm=DONG.pop[d.sido].months;
-  const pts=pm.map(ym=>({ym,i:monthIdx[ym],v:m.val(dongRow(c,ym),d.area,dongRow(c,ymShift(ym,-12)))})).filter(x=>x.i!=null&&x.v!=null&&isFinite(x.v));
+  const pts=pm.map(ym=>({ym,i:monthIdx[ym],v:m.val(dongRow(c,ym),d.area,dongRow(c,ymShift(ym,-state.back)))})).filter(x=>x.i!=null&&x.v!=null&&isFinite(x.v));
   drawLines([{name:dongName(c),color:'var(--c1)',pts}],m,`${dongName(c)} · 매월 (읍면동 자료는 ${ymLabel(pm[0])}부터)`);
+}
+// 고른 시군구 안 읍면동의 인구 흐름: 늘어난 동과 줄어든 동
+function dongFlowHTML(){
+  const r=state.sel&&regionsBy[state.sel];if(!r)return'';
+  const sd=r.sido;if(!DONG.geo[sd]){ensureDong(sd);return DONG.fail[sd]?'':'<p class="note">읍면동 인구 흐름을 불러오는 중이에요.</p>'}
+  const P=DONG.pop[sd];let B=[state.back,12].find(b=>P.idx[ymShift(state.month,-b)]!=null&&P.idx[state.month]!=null);
+  if(!B)return'';
+  const ds=DONG.geo[sd].dongs.filter(d=>d.sgg===state.sel).map(d=>{const a=dongRow(d.code,state.month),b=dongRow(d.code,ymShift(state.month,-B));return{d,v:a&&b?a[0]-b[0]:null}}).filter(x=>x.v!=null);
+  if(ds.length<2)return'';
+  const up=ds.filter(x=>x.v>0).sort((a,b)=>b.v-a.v),dn_=ds.filter(x=>x.v<0).sort((a,b)=>a.v-b.v),sum=l=>l.reduce((a,x)=>a+x.v,0);
+  const f=v=>(v>0?'+':v<0?'−':'')+fmtInt(Math.abs(v))+'명',nm=l=>l.slice(0,3).map(x=>`<button type="button" class="lnk" data-fd="${x.d.code}">${x.d.name}</button> ${f(x.v)}`).join(', ');
+  return`<div class="flow"><div class="row"><b>읍면동 인구 흐름</b><button class="btn" type="button" data-flow>지도로 보기</button></div>
+    <p class="note">${ymLabel(ymShift(state.month,-B))} → ${ymLabel(state.month)}${B!==state.back?' (읍면동 자료가 있는 기간)':''}</p>
+    <div class="fl"><span class="up">▲ 늘어난 곳 ${up.length}곳 ${f(sum(up))}</span>${up.length?`<span class="note">${nm(up)}</span>`:''}</div>
+    <div class="fl"><span class="down">▼ 줄어든 곳 ${dn_.length}곳 ${f(sum(dn_))}</span>${dn_.length?`<span class="note">${nm(dn_)}</span>`:''}</div></div>`;
 }
 function renderDetail(){
   if(state.dong&&DONG.by[state.dong])return renderDongDetail();
@@ -533,7 +562,9 @@ function renderDetail(){
     ['면적',a?a.toLocaleString('ko-KR',{maximumFractionDigits:1})+'㎢':'–'],['인구밀도',s&&a?fmtInt(s[0]/a)+'명/㎢':'–'],
     ['0~19세 비율',s&&s[3]!=null?fmtPct(s[3]/s[0]*100):'–'],['60세 이상 비율',s&&s[4]!=null?fmtPct(s[4]/s[0]*100):'–'],['소멸위험지수',s&&s[4]&&s[6]!=null?(s[6]/s[4]).toFixed(2):'–'],
   ];
-  $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table>`;
+  $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table>`+dongFlowHTML();
+  $('#kv').querySelectorAll('[data-flow]').forEach(b=>b.onclick=()=>{stopPlay();state.metric='chgn';if(state.sel)fitRegion(state.sel);render()});
+  $('#kv').querySelectorAll('[data-fd]').forEach(b=>b.onclick=()=>{if(state.sel)fitRegion(state.sel);selectDong(b.dataset.fd)});
   renderPyramid(codes);renderTrend(codes);
 }
 function renderPyramid(codes){
@@ -671,6 +702,8 @@ function schoolValue(codes,mm){
   if(m.id==='on')return onRate(list,dn(state.sdate.replace(/-/g,'')));
   return median(list.map(m.get));
 }
+// 학령인구: 최신 달 0~19세 인구 (연령이 10세 단위라 초·중·고를 나누지 못해 같은 값)
+function youthOf(codes){const mi=monthIdx[POP.ages_month||POP.latest]??POP.months.length-1,r=codes.length===1?rowAt(codes[0],mi):sumRows(codes,mi);return r&&r[3]!=null?r[3]:null}
 function seasonSummary(list,se){
   const h=list.filter(x=>x[se]);if(!h.length)return null;
   const len=h.map(x=>x[se][1]-x[se][0]+1).sort((a,b)=>a-b);
@@ -698,7 +731,8 @@ function renderSchoolDetail(){
   const per=x=>x?`${fmtDay(x.start)} ~ ${fmtDay(x.end)}`:'–',len=x=>x?`${Math.round(x.len)}일 (${x.rl} ${x.lo}~${x.hi}일)`:'–';
   const rows=[['여름방학',per(S)],['여름방학 일수',len(S)],['시작이 가장 이른·늦은 학교',S?`${fmtDay(S.s0)} / ${fmtDay(S.s1)}`:'–'],
     ['겨울방학',per(W)],['겨울방학 일수',len(W)],['자료 있는 학교',`여름 ${S?S.n:0}곳 · 겨울 ${W?W.n:0}곳`]];
-  $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table><p class="note">날짜는 학교들의 가운데 값이에요.</p>`;
+  const a0=youthOf(codes);if(a0!=null)rows.push(['0~19세 인구',`${fmtInt(a0)}명`],[`${KIND_NM[state.skind]} 1곳당 0~19세`,list.length?`${fmtInt(a0/list.length)}명`:'–']);
+  $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table><p class="note">날짜는 학교들의 가운데 값이에요.${youthOf(codes)!=null?` 0~19세 인구는 ${ymLabel(POP.ages_month||POP.latest)} 주민등록 기준이고, 연령이 10세 단위라 초·중·고가 같은 값이에요.`:''}</p>`;
   // 학교 목록
   $('#pyrTitle').textContent='학교별 방학';
   const d=dn(state.sdate.replace(/-/g,''));
@@ -787,15 +821,15 @@ function renderSchoolGantt(ser){
 }
 function renderSchoolTable(vals){
   const m=metric(),q=state.q.trim(),d=dn(state.sdate.replace(/-/g,''));
-  const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'n',t:'학교'},{k:'ss',t:'여름 시작'},{k:'sl',t:'여름 일수'},{k:'ws',t:'겨울 시작'},{k:'wl',t:'겨울 일수'},{k:'on',t:'방학 중'}];
+  const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'n',t:'학교'},{k:'ss',t:'여름 시작'},{k:'sl',t:'여름 일수'},{k:'ws',t:'겨울 시작'},{k:'wl',t:'겨울 일수'},{k:'on',t:'방학 중'},{k:'kp',t:'학교당 0~19세'}];
   const rows=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&(!q||(r.sidonm+' '+r.name).includes(q))).map(r=>{
     const l=schoolsIn([r.code]),S=seasonSummary(l,'s'),W=seasonSummary(l,'w');
-    return{code:r.code,sido:r.sidonm,name:r.name,n:l.length,ss:S&&S.start,sl:S&&S.len,ws:W&&W.start,wl:W&&W.len,on:onRate(l,d)}});
+    const a0=youthOf([r.code]);return{code:r.code,sido:r.sidonm,name:r.name,n:l.length,ss:S&&S.start,sl:S&&S.len,ws:W&&W.start,wl:W&&W.len,on:onRate(l,d),kp:a0!=null&&l.length?a0/l.length:null}});
   const k=cols.some(c=>c.k===state.sortKey)?state.sortKey:({s_start:'ss',s_len:'sl',w_start:'ws',w_len:'wl',on:'on'})[m.id];
   rows.sort((a,b)=>{const x=a[k],y=b[k];if(x==null)return 1;if(y==null)return -1;const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return state.sortAsc?c:-c});
   $('#tbl thead').innerHTML='<tr>'+cols.map(c=>`<th data-k="${c.k}" aria-sort="${c.k===k?(state.sortAsc?'ascending':'descending'):'none'}">${c.t}${c.k===k?(state.sortAsc?' ▲':' ▼'):''}</th>`).join('')+'</tr>';
   const L=v=>v==null?'–':Math.round(v)+'일';
-  $('#tbl tbody').innerHTML=rows.map(r=>`<tr data-c="${r.code}" class="${state.sel===r.code?'on':''}"><td>${r.sido}</td><td>${r.name}</td><td>${fmtInt(r.n)}</td><td>${r.ss?shortDay(r.ss):'–'}</td><td>${L(r.sl)}</td><td>${r.ws?shortDay(r.ws):'–'}</td><td>${L(r.wl)}</td><td>${fmtPct(r.on,0)}</td></tr>`).join('');
+  $('#tbl tbody').innerHTML=rows.map(r=>`<tr data-c="${r.code}" class="${state.sel===r.code?'on':''}"><td>${r.sido}</td><td>${r.name}</td><td>${fmtInt(r.n)}</td><td>${r.ss?shortDay(r.ss):'–'}</td><td>${L(r.sl)}</td><td>${r.ws?shortDay(r.ws):'–'}</td><td>${L(r.wl)}</td><td>${fmtPct(r.on,0)}</td><td>${fmtInt(r.kp)}</td></tr>`).join('');
   $('#tableSub').textContent=`${SCH.ay}학년도 ${KIND_NM[state.skind]} · ${rows.length}곳 · 날짜·일수는 가운데 값 · 방학 중은 ${fmtDay(d)} 기준`;
   $('#tbl thead').querySelectorAll('th').forEach(th=>th.onclick=()=>{if(state.sortKey===th.dataset.k)state.sortAsc=!state.sortAsc;else{state.sortKey=th.dataset.k;state.sortAsc=['sido','name','ss','ws'].includes(th.dataset.k)}renderSchoolTable(vals)});
   $('#tbl tbody').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>selectRegion(state.sel===tr.dataset.c?null:tr.dataset.c));
@@ -805,7 +839,8 @@ function syncFilters(){
   const sc=state.topic==='school';if(!sc)$('#sgantt').innerHTML='';
   document.querySelectorAll('#topic button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===state.topic));
   document.querySelectorAll('#skind button').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.k===state.skind);if(b.dataset.k==='h')b.hidden=!(SCH&&SCH.hasH)});
-  $('#skind').hidden=!sc;$('#monthL').hidden=sc;$('#sdateL').hidden=!sc||state.smetric!=='on';
+  $('#skind').hidden=!sc;$('#monthL').hidden=sc;$('#backL').hidden=sc||!['yoy','chgn'].includes(state.metric);$('#back').value=state.back;
+  document.querySelectorAll('#metric button').forEach(b=>{const m=METRICS.find(x=>x.id===b.dataset.m);if(!sc&&m)b.textContent=m.name});$('#sdateL').hidden=!sc||state.smetric!=='on';
   $('#play').hidden=sc&&state.smetric!=='on';
   if(sc){const[a]=seasonRange('s'),[,e]=seasonRange('w');$('#sdate').min=dnISO(a);$('#sdate').max=dnISO(e);$('#sdate').value=state.sdate}
   if(metricsFor!==state.topic){
@@ -854,7 +889,7 @@ function renderRank(vals){
 function renderTable(vals){
   const m=metric(),mi=monthIdx[state.month];
   const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'tot',t:'총인구'},{k:'yoy',t:'전년 대비'},{k:'a65',t:'60세+'},{k:'v',t:m.short||m.name}];
-  if(['tot','yoy','a65'].includes(m.id))cols.pop();
+  if(['tot','a65'].includes(m.id)||m.id==='yoy'&&state.back===12)cols.pop();
   const q=state.q.trim();
   const rows=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&(!q||(r.sidonm+' '+r.name).includes(q))).map(r=>{
     const s=rowAt(r.code,mi),p=mi>=12?rowAt(r.code,mi-12):null;
@@ -901,6 +936,7 @@ async function init(){
   $('#sdate').onchange=e=>{if(e.target.value){stopPlay();state.sdate=e.target.value;render()}};
   $('#month').innerHTML=POP.months.slice().reverse().map(m=>`<option value="${m}">${ymLabel(m)}</option>`).join('');$('#month').value=state.month;
   $('#month').onchange=e=>{stopPlay();state.month=e.target.value;render()};
+  $('#back').onchange=e=>{stopPlay();state.back=+e.target.value;render()};
   $('#sido').innerHTML='<option value="">전국</option>'+GEO.sido.map(s=>`<option value="${s.code}">${s.name}</option>`).join('');$('#sido').value=state.sido;
   $('#sido').onchange=e=>{stopPlay();state.sido=e.target.value;if(state.sel&&state.sido&&regionsBy[state.sel].sido!==state.sido)state.sel=null;fitTo(state.sido);render()};
   $('#rankDir').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.rankDir=b.dataset.d;render()});
@@ -910,12 +946,63 @@ async function init(){
   $('#play').onclick=()=>{if(playT){stopPlay();render()}else startPlay()};
   $('#reset').onclick=()=>{stopPlay();state={...state,topic:'pop',metric:'tot',month:POP.latest,sido:'',sel:null,dong:null,cmp:[],q:''};$('#q').value='';$('#month').value=POP.latest;$('#sido').value='';fitTo('');render()};
   $('#q').oninput=e=>{state.q=e.target.value;render()};
+  $('#saveCsv').onclick=saveCsv;
+  $('#savePng').onclick=()=>savePng().catch(()=>alert('그림을 만들지 못했어요.'));
   $('#app').hidden=false;buildMap();if(state.sido)fitTo(state.sido);
   if(state.dong&&regionsBy[state.dong.slice(0,5)]){state.sel=state.dong.slice(0,5);fitRegion(state.sel)}else state.dong=null;
   if(state.topic==='school'){state.topic='pop';render();await setTopic('school')}else render();
   let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>state.topic==='school'?renderSchoolDetail():renderDetail(),150)});
 }
-init();
+// ---------- 내보내기 ----------
+function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function fileStem(){return(state.topic==='school'?`학교방학_${SCH.ay}_${KIND_NM[state.skind]}_${metric().name}`:`인구_${state.month}_${metric().name}`).replace(/[\s/]+/g,'_')}
+function saveCsv(){
+  const esc=v=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
+  const head=[...document.querySelectorAll('#tbl thead th')].map(th=>th.textContent.replace(/ [▲▼]$/,''));
+  const body=[...document.querySelectorAll('#tbl tbody tr')].map(tr=>[...tr.children].map(td=>td.textContent.replace(/,(?=\d{3})/g,'')));
+  const csv='\ufeff'+[head,...body].map(r=>r.map(esc).join(',')).join('\r\n');
+  download(fileStem()+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
+}
+async function savePng(){
+  const src=$('#map'),W=1600,r=src.getBoundingClientRect(),H=Math.round(W*r.height/r.width);
+  const clone=src.cloneNode(true),ns=[...src.querySelectorAll('*')],nc=[...clone.querySelectorAll('*')];
+  // CSS 변수와 클래스 모양을 그림 안에 직접 적음
+  ns.forEach((e,i)=>{const cs=getComputedStyle(e),c=nc[i];if(cs.display==='none'){c.remove();return}
+    for(const k of ['fill','stroke','stroke-width','opacity','fill-opacity','stroke-opacity','vector-effect','stroke-linejoin'])c.style.setProperty(k,cs.getPropertyValue(k))});
+  clone.setAttribute('width',W);clone.setAttribute('height',H);clone.setAttribute('xmlns',NS);
+  const bg=getComputedStyle(document.body).getPropertyValue('--surface').trim()||'#fff',ink=getComputedStyle(document.body).color,ink2=getComputedStyle(document.body).getPropertyValue('--ink2').trim();
+  const img=new Image(),url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));
+  await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url});
+  const bins=[...document.querySelectorAll('#legend .sw')].map(sw=>({c:getComputedStyle(sw.querySelector('i')).backgroundColor,t:sw.textContent,nd:sw.classList.contains('nd')}));
+  const top=110,cv0=document.createElement('canvas').getContext('2d'),font0='22px system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif';cv0.font=font0;
+  let lx=32,lines=1;for(const b of bins){const w=34+cv0.measureText(b.t).width+24;if(lx+w>W-32){lines++;lx=32}lx+=w}
+  const lgH=20+lines*34+40,cv=document.createElement('canvas');cv.width=W;cv.height=H+top+lgH;const g=cv.getContext('2d');
+  g.fillStyle=bg;g.fillRect(0,0,cv.width,cv.height);
+  const font='system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif';
+  g.fillStyle=ink;g.font=`600 40px ${font}`;g.fillText($('#mapTitle').textContent,32,56);
+  g.fillStyle=ink2;g.font=`24px ${font}`;g.fillText($('#mapSub').textContent,32,92);
+  g.drawImage(img,0,top,W,H);URL.revokeObjectURL(url);
+  let x=32,y=top+H+20;g.font=`22px ${font}`;
+  for(const b of bins){const w=34+g.measureText(b.t).width+24;if(x+w>W-32){x=32;y+=34}
+    g.fillStyle=b.nd?'#bdbdbd':b.c;g.beginPath();g.roundRect(x,y,26,18,4);g.fill();g.fillStyle=ink2;g.fillText(b.t,x+34,y+16);x+=w}
+  g.textAlign='right';g.font=`18px ${font}`;g.fillText('ickdall.github.io/korea-population · 행정안전부 주민등록 인구통계',W-32,cv.height-16);
+  cv.toBlob(b=>download(fileStem()+'.png',b),'image/png');
+}
+// ---------- 수집 상태 ----------
+async function loadStatus(){
+  const box=$('#status'),W=[['collect.yml','시군구 인구'],['collect_dong.yml','읍면동 인구'],['collect_school.yml','학교 방학']];
+  try{
+    const r=await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/actions/runs?per_page=60`);if(!r.ok)return;
+    const runs=(await r.json()).workflow_runs||[];
+    const t=iso=>{const d=new Date(iso);return`${d.getMonth()+1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+    const parts=W.map(([f,nm])=>{const mine=runs.filter(x=>x.path&&x.path.endsWith('/'+f));if(!mine.length)return null;
+      const last=mine[0],ok=mine.find(x=>x.conclusion==='success');
+      const st=last.status!=='completed'?'<span>⟳ 수집 중</span>':last.conclusion==='success'?'<span class="up">✓ 정상</span>':'<span class="down">✕ 지난 수집 실패</span>';
+      return`${nm} ${st}${ok?` · 마지막 성공 ${t(ok.updated_at)}`:''}`}).filter(Boolean);
+    if(parts.length)box.innerHTML=`<b>수집 상태</b> · ${parts.join(' &nbsp;|&nbsp; ')}`;
+  }catch(e){}
+}
+init();loadStatus();
 </script>
 </body>
 </html>
