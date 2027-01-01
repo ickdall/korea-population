@@ -1,7 +1,7 @@
 name: 아파트 단지 수집
 on:
   schedule:
-    - cron: "41 19 3 * *"   # 매달 4일 04:41 (한국 시간)
+    - cron: "41 19 * * *"   # 매일 04:41 (한국 시간). 키가 반영되기 전에는 바로 끝남
   workflow_dispatch:
 permissions:
   contents: write
