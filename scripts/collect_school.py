@@ -33,6 +33,8 @@ OUT = os.path.join(DIR, f"vac_{AY}.json")
 
 OFFICES = ["B10", "C10", "D10", "E10", "F10", "G10", "H10", "I10", "J10", "K10",
            "M10", "N10", "P10", "Q10", "R10", "S10", "T10"]
+OFFICE_SIDO = {"B10": "11", "C10": "26", "D10": "27", "E10": "28", "F10": "12", "G10": "30", "H10": "31", "I10": "36",
+               "J10": "41", "K10": "51", "M10": "43", "N10": "44", "P10": "52", "Q10": "12", "R10": "47", "S10": "48", "T10": "50"}
 KINDS = {"초등학교": "e", "중학교": "m", "고등학교": "h"}
 # 주소 첫 낱말 -> 지금 시도 코드
 SIDO_BY_NAME = [("서울", "11"), ("부산", "26"), ("대구", "27"), ("인천", "28"), ("광주", "12"),
@@ -260,6 +262,17 @@ def main():
     for code, p in prev.items():
         if code not in schools and any(e.startswith(p.get("office", "?")) for e in errors):
             schools[code] = p
+    # 주소로 못 정한 학교: 학교알리미 학생 수 자료(students_*.json)에 같은 이름·학교급이 하나뿐이면 그 시군구로
+    sf = sorted(f for f in os.listdir(DIR) if f.startswith("students_"))
+    if sf:
+        by_nm = {}
+        for x in json.load(open(os.path.join(DIR, sf[-1]), encoding="utf-8"))["schools"]:
+            if x.get("sgg"):
+                by_nm.setdefault((x["kind"], x["name"]), set()).add(x["sgg"])
+        for s in schools.values():
+            hit = {c for c in by_nm.get((s["kind"], s["name"]), set()) if c[:2] == OFFICE_SIDO.get(s["office"])}
+            if not s["sgg"] and len(hit) == 1:
+                s["sgg"] = next(iter(hit))
     nolook = [s for s in schools.values() if not s["sgg"]]
     print(f"학교 {len(schools)}곳 (초 {sum(s['kind'] == 'e' for s in schools.values())}, "
           f"중 {sum(s['kind'] == 'm' for s in schools.values())}, 고 {sum(s['kind'] == 'h' for s in schools.values())}), 시군구를 못 정한 곳 {len(nolook)}곳",

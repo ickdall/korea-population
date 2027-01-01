@@ -199,7 +199,7 @@ footer a{color:inherit}
 </main>
 <footer>
   <div>인구: 행정안전부 주민등록 인구통계(공공데이터포털 API) · 경계: 통계청 SGIS 행정동 경계(공공누리 제1유형), 가공 <a href="https://github.com/vuski/admdongkor">vuski/admdongkor</a></div>
-  <div>학교 방학: 나이스 교육정보 개방 포털 학사일정(학교가 올린 일정 기준). </div>
+  <div>학교 방학: 나이스 교육정보 개방 포털 학사일정(학교가 올린 일정 기준). 학생 수: 학교알리미 공시(학년별·학급별 학생수).</div>
   <div id="status"></div>
   <div>주민등록 인구 기준이라 외국인은 포함되지 않아요. 일반구가 있는 시(수원·성남 등)는 구 단위로 나뉘어 있어요.</div>
 </footer>
@@ -233,7 +233,7 @@ const METRICS=[
   {id:'pph',name:'세대당 인구',unit:'명',kind:'seq',val:s=>s&&s[5]?s[0]/s[5]:null,fmt:v=>v==null?'–':v.toFixed(2)+'명'},
 ];
 
-let GEO,POP,SCH=null,state={topic:'pop',back:12,skind:'e',smetric:'s_start',sdate:null,metric:'tot',month:null,sido:'',sel:null,dong:null,cmp:[],rankDir:'desc',sortKey:'v',sortAsc:false,q:''};
+let GEO,POP,SCH=null,STU=null,state={topic:'pop',back:12,skind:'e',smetric:'s_start',sdate:null,metric:'tot',month:null,sido:'',sel:null,dong:null,cmp:[],rankDir:'desc',sortKey:'v',sortAsc:false,q:''};
 const BACKS=[12,24,36,48];
 let playT=null,fixedScale=null,availMetrics=[],popMeta='';
 let regionsBy={},monthIdx={},view=null,fullView=null;
@@ -491,8 +491,8 @@ function paintMap(){
   $('#mapSub').textContent=`${ymLabel(state.month)} 기준 · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} ${m.kind==='div'?'· 빨강=감소, 파랑=증가':m.rev?'· 진할수록 위험':'· 7구간(분위수), 색은 아래 범례 참고'}${fixedScale?' · 재생 중에는 전체 기간 기준 색':''}`;
   if(dg)$('#mapSub').textContent=`${ymLabel(state.month)} 기준 · 읍면동 ${Object.keys(dg.vals).length}곳 · ${m.kind==='div'?'빨강=감소, 파랑=증가':'7구간(분위수)'}`;
   if(state.topic==='school'){
-    $('#mapSub').textContent=`${SCH.ay}학년도 · ${KIND_NM[state.skind]} · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} · 시군구마다 학교들의 가운데 값${m.id==='on'?'':' · 7구간(분위수)'}${fixedScale?' · 재생 중에는 기간 전체 기준 색':''}`;
-    $('#mapNote').textContent=(st.why?st.why+' ':'')+m.note+' 지역을 누르면 오른쪽에 학교별 방학 날짜가 나와요.';
+    $('#mapSub').textContent=`${SCH.ay}학년도 · ${KIND_NM[state.skind]} · ${state.sido?GEO.sido.find(s=>s.code===state.sido).name:'전국'} · ${m.agg?`학교알리미 ${STU.year}년 4월 1일 기준${m.edges?'':' · 7구간(분위수)'}`:`시군구마다 학교들의 가운데 값${m.id==='on'?'':' · 7구간(분위수)'}`}${fixedScale?' · 재생 중에는 기간 전체 기준 색':''}`;
+    $('#mapNote').textContent=(st.why?st.why+' ':'')+(m.agg&&STU&&!STU.kinds.includes(state.skind)?`${KIND_NM[state.skind]} 학생 수 자료는 아직 없어요. `:m.note+' ')+'지역을 누르면 오른쪽에 학교별 방학 날짜가 나와요.';
     state._dong=null;return vals;
   }
   $('#mapNote').textContent=(st.why?st.why+' ':'')+(m.note?m.note+' ':'')+(dg?'동을 누르면 오른쪽에 자세한 정보가 나와요. 축소하면 시군구로 돌아가요.':'지역을 누르면 오른쪽에 자세한 정보가 나와요. 휠·드래그로 확대하면 읍면동 단위로 나뉘어요.');
@@ -682,6 +682,10 @@ const SMETRICS=[
   {id:'s_len',name:'여름방학 일수',season:'s',kind:'seq',fmt:v=>v==null?'–':Math.round(v)+'일',sfmt:v=>Math.round(v)+'일',get:x=>vacDays(x,'s'),note:'방학 첫날부터 개학 전날까지, 주말을 포함한 날수예요. 중간에 등교하는 날이 있으면 그 날은 빼요.'},
   {id:'w_start',name:'겨울방학 시작일',season:'w',kind:'seq',fmt:fmtDay,sfmt:shortDay,get:x=>x.w&&x.w[0],note:'방학 첫날(방학식 다음 날)이에요. 진할수록 늦게 시작해요.'},
   {id:'w_len',name:'겨울방학 일수',season:'w',kind:'seq',fmt:v=>v==null?'–':Math.round(v)+'일',sfmt:v=>Math.round(v)+'일',get:x=>vacDays(x,'w'),note:'방학 첫날부터 개학 전날까지, 주말을 포함한 날수예요. 2월에 잠깐 등교했다가 봄방학을 하는 학교는 등교한 날을 빼고 더해요.'},
+  {id:'stu',name:'학생 수',kind:'seq',fmt:v=>fmtInt(v)+'명',sfmt:fmtCompact,agg:a=>a.stu,get note(){return`${STU.year}년 4월 1일 기준 학교알리미 공시 학생 수예요.`}},
+  {id:'stu_per',name:'학교당 학생 수',kind:'seq',fmt:v=>fmtInt(v)+'명',sfmt:v=>fmtInt(v),agg:a=>a.stu/a.n,get note(){return`${STU.year}년 4월 1일 기준 학교알리미 공시 학생 수를 학교 수로 나눈 평균이에요.`}},
+  {id:'cpc',name:'학급당 학생 수',kind:'seq',fmt:v=>v==null?'–':v.toFixed(1)+'명',sfmt:v=>v.toFixed(1),agg:a=>a.cls?a.stu/a.cls:null,get note(){return`${STU.year}년 4월 1일 기준, 특수학급을 포함한 전체 학급으로 나눈 값이에요.`}},
+  {id:'small',name:'작은 학교 비율',kind:'seq',edges:[10,25,40,55,70,85],fmt:v=>fmtPct(v,0),sfmt:v=>v.toFixed(0)+'%',agg:a=>a.small/a.n*100,get note(){return`전교생 60명 이하인 학교의 비율이에요 (${STU.year}년 4월 1일 기준).`}},
   {id:'on',name:'그날 방학 중인 학교',short:'방학 중',kind:'seq',edges:[1,10,25,50,75,90],fmt:v=>fmtPct(v,0),sfmt:v=>v.toFixed(0)+'%',note:'고른 날짜에 방학 중인 학교의 비율이에요(그 방학 자료가 있는 학교 기준).'},
 ];
 // 방학 구간: 중간에 등교하는 학교는 sp·wp에 구간이 여럿 (없으면 s·w 한 구간)
@@ -695,14 +699,27 @@ async function loadSchool(){
   const idx=await getJSON('data/school/index.json');
   const d=await getJSON(`data/school/vac_${idx.latest}.json`);
   d.by={};for(const x of d.schools){if(x.s)x.s=[dn(x.s[0]),dn(x.s[1])];if(x.w)x.w=[dn(x.w[0]),dn(x.w[1])];for(const k of ['sp','wp'])if(x[k])x[k]=x[k].map(q=>[dn(q[0]),dn(q[1])]);if(!x.sgg)continue;(d.by[x.sgg]=d.by[x.sgg]||[]).push(x)}
+  // 학교알리미 학생 수 (1년에 한 번 공시): 시군구마다 모으고, 나이스 학교에도 이름으로 붙임
+  if(idx.students&&idx.students.length){try{
+    const st=await getJSON(`data/school/students_${Math.max(...idx.students)}.json`),key=x=>`${x.sgg}|${x.kind}|${x.name}`,m={};st.by={};
+    for(const x of st.schools){if(!x.sgg)continue;(st.by[x.sgg]=st.by[x.sgg]||[]).push(x);m[key(x)]=x}
+    for(const x of d.schools){const h=m[key(x)];if(h){x.stu=h.stu;x.cls=h.cls}}
+    STU=st;
+  }catch(e){}}
   d.hasH=d.schools.some(x=>x.kind==='h');if(!d.hasH&&state.skind==='h')state.skind='e';SCH=d;
   if(!state.sdate){const t=Math.floor(Date.now()/864e5),[a,b]=seasonRange('s'),[c,e]=seasonRange('w');state.sdate=dnISO(t>=a&&t<=b||t>=c&&t<=e?t:dn(`${d.ay}0725`))}
   return d;
 }
 function schoolsIn(codes){const out=[];for(const c of codes)for(const x of SCH.by[c]||[])if(x.kind===state.skind)out.push(x);return out}
 function onRate(list,d){const se=seasonOf(d),h=list.filter(x=>x[se]);if(!h.length)return null;return h.filter(x=>onVac(x,se,d)).length/h.length*100}
+function stuAgg(codes){
+  if(!STU||!STU.kinds.includes(state.skind))return null;
+  let n=0,stu=0,cls=0,small=0;for(const c of codes)for(const x of STU.by[c]||[])if(x.kind===state.skind){n++;stu+=x.stu;cls+=x.cls;if(x.stu<=60)small++}
+  return n?{n,stu,cls,small}:null;
+}
 function schoolValue(codes,mm){
-  const m=mm||metric(),list=schoolsIn(codes);
+  const m=mm||metric();if(m.agg){const a=stuAgg(codes);return a?m.agg(a):null}
+  const list=schoolsIn(codes);
   if(m.id==='on')return onRate(list,dn(state.sdate.replace(/-/g,'')));
   return median(list.map(m.get));
 }
@@ -736,6 +753,9 @@ function renderSchoolDetail(){
   const rows=[['여름방학',per(S)],['여름방학 일수',len(S)],['시작이 가장 이른·늦은 학교',S?`${fmtDay(S.s0)} / ${fmtDay(S.s1)}`:'–'],
     ['겨울방학',per(W)],['겨울방학 일수',len(W)],['자료 있는 학교',`여름 ${S?S.n:0}곳 · 겨울 ${W?W.n:0}곳`]];
   if(S&&S.split||W&&W.split)rows.push(['중간에 등교하는 학교',`여름 ${S?S.split:0}곳 · 겨울 ${W?W.split:0}곳`]);
+  const sa=stuAgg(codes);
+  if(sa)rows.push(['학생 수',`${fmtInt(sa.stu)}명 (${STU.year}년 4월)`],['학교당 학생 수',`${fmtInt(sa.stu/sa.n)}명`],['학급당 학생 수',sa.cls?`${(sa.stu/sa.cls).toFixed(1)}명`:'–'],['전교생 60명 이하 학교',`${fmtInt(sa.small)}곳 (${fmtPct(sa.small/sa.n*100,0)})`]);
+  else if(STU)rows.push(['학생 수',`${KIND_NM[state.skind]} 학생 수 자료는 아직 없어요`]);
   const a0=youthOf(codes);if(a0!=null)rows.push(['0~19세 인구',`${fmtInt(a0)}명`],[`${KIND_NM[state.skind]} 1곳당 0~19세`,list.length?`${fmtInt(a0/list.length)}명`:'–']);
   $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table><p class="note">날짜는 학교들의 가운데 값이에요.${youthOf(codes)!=null?` 0~19세 인구는 ${ymLabel(POP.ages_month||POP.latest)} 주민등록 기준이고, 연령이 10세 단위라 초·중·고가 같은 값이에요.`:''}</p>`;
   // 학교 목록
@@ -746,7 +766,7 @@ function renderSchoolDetail(){
     $('#pyrSub').textContent=`${KIND_NM[state.skind]} ${list.length}곳 · 여름방학 시작이 빠른 순`;
     const sorted=list.slice().sort((a,b)=>(a.s?a.s[0]:1e9)-(b.s?b.s[0]:1e9)||a.name.localeCompare(b.name,'ko'));
     const cell=(x,se)=>x[se]?vacParts(x,se).map(q=>`<span class="${q[0]<=d&&d<=q[1]?'onv':''}">${shortDay(q[0])}~${shortDay(q[1])}</span>`).join(', ')+` <span class="note">${vacDays(x,se)}일</span>`:'<span class="note">–</span>';
-    $('#pyr').innerHTML=`<div class="slist"><table><thead><tr><th>학교</th><th>여름방학</th><th>겨울방학</th></tr></thead><tbody>${sorted.map(x=>`<tr style="cursor:default"><td>${x.name.replace(/(초등학교|중학교|고등학교)$/,m=>m[0])}</td><td>${cell(x,'s')}</td><td>${cell(x,'w')}</td></tr>`).join('')}</tbody></table></div><p class="note">파란 글씨는 ${fmtDay(d)}에 방학 중이에요. 학교가 학사일정을 올리지 않았으면 –로 나와요.</p>`;
+    $('#pyr').innerHTML=`<div class="slist"><table><thead><tr><th>학교</th>${STU?'<th style="text-align:right">학생</th>':''}<th>여름방학</th><th>겨울방학</th></tr></thead><tbody>${sorted.map(x=>`<tr style="cursor:default"><td>${x.name.replace(/(초등학교|중학교|고등학교)$/,m=>m[0])}</td>${STU?`<td style="text-align:right">${x.stu!=null?fmtInt(x.stu):'–'}</td>`:''}<td>${cell(x,'s')}</td><td>${cell(x,'w')}</td></tr>`).join('')}</tbody></table></div><p class="note">파란 글씨는 ${fmtDay(d)}에 방학 중이에요. 학교가 학사일정을 올리지 않았으면 –로 나와요.</p>`;
   }
   renderSchoolCurve(list);
 }
@@ -828,14 +848,15 @@ function renderSchoolGantt(ser){
 function renderSchoolTable(vals){
   const m=metric(),q=state.q.trim(),d=dn(state.sdate.replace(/-/g,''));
   const cols=[{k:'sido',t:'시도'},{k:'name',t:'시군구'},{k:'n',t:'학교'},{k:'ss',t:'여름 시작'},{k:'sl',t:'여름 일수'},{k:'ws',t:'겨울 시작'},{k:'wl',t:'겨울 일수'},{k:'on',t:'방학 중'},{k:'kp',t:'학교당 0~19세'}];
+  if(STU)cols.splice(3,0,{k:'stu',t:'학생 수'});if(metric().agg&&metric().id!=='stu')cols.push({k:'v',t:metric().name});
   const rows=GEO.regions.filter(r=>(!state.sido||r.sido===state.sido)&&(!q||(r.sidonm+' '+r.name).includes(q))).map(r=>{
     const l=schoolsIn([r.code]),S=seasonSummary(l,'s'),W=seasonSummary(l,'w');
-    const a0=youthOf([r.code]);return{code:r.code,sido:r.sidonm,name:r.name,n:l.length,ss:S&&S.start,sl:S&&S.len,ws:W&&W.start,wl:W&&W.len,on:onRate(l,d),kp:a0!=null&&l.length?a0/l.length:null}});
-  const k=cols.some(c=>c.k===state.sortKey)?state.sortKey:({s_start:'ss',s_len:'sl',w_start:'ws',w_len:'wl',on:'on'})[m.id];
+    const a0=youthOf([r.code]);return{code:r.code,sido:r.sidonm,name:r.name,n:l.length,ss:S&&S.start,sl:S&&S.len,ws:W&&W.start,wl:W&&W.len,on:onRate(l,d),kp:a0!=null&&l.length?a0/l.length:null,stu:(stuAgg([r.code])||{}).stu??null,v:vals[r.code]}});
+  const k=cols.some(c=>c.k===state.sortKey)?state.sortKey:({s_start:'ss',s_len:'sl',w_start:'ws',w_len:'wl',on:'on',stu:'stu'})[m.id]||'v';
   rows.sort((a,b)=>{const x=a[k],y=b[k];if(x==null)return 1;if(y==null)return -1;const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return state.sortAsc?c:-c});
   $('#tbl thead').innerHTML='<tr>'+cols.map(c=>`<th data-k="${c.k}" aria-sort="${c.k===k?(state.sortAsc?'ascending':'descending'):'none'}">${c.t}${c.k===k?(state.sortAsc?' ▲':' ▼'):''}</th>`).join('')+'</tr>';
   const L=v=>v==null?'–':Math.round(v)+'일';
-  $('#tbl tbody').innerHTML=rows.map(r=>`<tr data-c="${r.code}" class="${state.sel===r.code?'on':''}"><td>${r.sido}</td><td>${r.name}</td><td>${fmtInt(r.n)}</td><td>${r.ss?shortDay(r.ss):'–'}</td><td>${L(r.sl)}</td><td>${r.ws?shortDay(r.ws):'–'}</td><td>${L(r.wl)}</td><td>${fmtPct(r.on,0)}</td><td>${fmtInt(r.kp)}</td></tr>`).join('');
+  $('#tbl tbody').innerHTML=rows.map(r=>`<tr data-c="${r.code}" class="${state.sel===r.code?'on':''}"><td>${r.sido}</td><td>${r.name}</td><td>${fmtInt(r.n)}</td>${STU?`<td>${fmtInt(r.stu)}</td>`:''}<td>${r.ss?shortDay(r.ss):'–'}</td><td>${L(r.sl)}</td><td>${r.ws?shortDay(r.ws):'–'}</td><td>${L(r.wl)}</td><td>${fmtPct(r.on,0)}</td><td>${fmtInt(r.kp)}</td>${cols.some(c=>c.k==='v')?`<td>${m.fmt(r.v)}</td>`:''}</tr>`).join('');
   $('#tableSub').textContent=`${SCH.ay}학년도 ${KIND_NM[state.skind]} · ${rows.length}곳 · 날짜·일수는 가운데 값 · 방학 중은 ${fmtDay(d)} 기준`;
   $('#tbl thead').querySelectorAll('th').forEach(th=>th.onclick=()=>{if(state.sortKey===th.dataset.k)state.sortAsc=!state.sortAsc;else{state.sortKey=th.dataset.k;state.sortAsc=['sido','name','ss','ws'].includes(th.dataset.k)}renderSchoolTable(vals)});
   $('#tbl tbody').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>selectRegion(state.sel===tr.dataset.c?null:tr.dataset.c));
@@ -851,7 +872,7 @@ function syncFilters(){
   if(sc){const[a]=seasonRange('s'),[,e]=seasonRange('w');$('#sdate').min=dnISO(a);$('#sdate').max=dnISO(e);$('#sdate').value=state.sdate}
   if(metricsFor!==state.topic){
     metricsFor=state.topic;
-    const list=sc?SMETRICS:availMetrics;
+    const list=sc?SMETRICS.filter(m=>!m.agg||STU):availMetrics;
     $('#metric').innerHTML=list.map(m=>`<button type="button" data-m="${m.id}">${m.name}</button>`).join('');
     $('#metric').querySelectorAll('button').forEach(b=>b.onclick=()=>{stopPlay();if(state.topic==='school')state.smetric=b.dataset.m;else state.metric=b.dataset.m;state.sortKey='v';state.sortAsc=false;render()});
   }
