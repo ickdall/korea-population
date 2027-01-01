@@ -235,6 +235,9 @@ def main():
                 errors.append(f"{of} {kind} 학교 목록: {e}")
                 print("  !", errors[-1], flush=True)
                 rows = []
+                if len(errors) >= 3 and not schools:  # 처음부터 계속 실패: 나이스가 멈춘 것 -> 빨리 끝내고 다음에 다시
+                    print("  ! 나이스 API가 응답하지 않아 중단 (예전 자료는 그대로 둠)", flush=True)
+                    return 2
             for r in rows:
                 code = r["SD_SCHUL_CODE"]
                 p = prev.get(code, {})
