@@ -149,66 +149,72 @@ def window(key, ay):
     return (f"{ay}0601", f"{ay}0930") if key == "s" else (f"{ay}1201", f"{ay + 1}0228")
 
 
-def longest_run(days, gap=7):
-    """날짜 목록에서 gap일 넘게 끊기지 않는 가장 긴 덩어리 (주말·공휴일은 빠져 있을 수 있음)"""
-    runs, cur = [], []
+def to_date(d):
+    return dt.datetime.strptime(d, "%Y%m%d").date()
+
+
+def split_runs(days, off):
+    """방학 날짜들을 구간으로 나눔. 사이에 '학교 가는 날'(주말·휴업일이 아닌 평일)이 2일 이상 있으면 나눔
+    (예: 1/1~2/5 겨울방학, 2/6~2/14 등교, 2/15~2/28 봄방학 -> 두 구간)"""
+    runs = []
     for d in days:
-        x = dt.datetime.strptime(d, "%Y%m%d").date()
-        if cur and (x - cur[-1][0]).days > gap:
-            runs.append(cur)
-            cur = []
-        cur.append((x, d))
-    if cur:
-        runs.append(cur)
-    best = max(runs, key=lambda r: (r[-1][0] - r[0][0]).days, default=[])
-    return [d for _, d in best]
+        if runs:
+            a, b = to_date(runs[-1][1]), to_date(d)
+            school = sum(1 for k in range(1, (b - a).days)
+                         if (a + dt.timedelta(days=k)).weekday() < 5
+                         and (a + dt.timedelta(days=k)).strftime("%Y%m%d") not in off)
+            if school < 2:
+                runs[-1][1] = d
+                continue
+        runs.append([d, d])
+    return runs
 
 
-VER = 2  # 방학 기간을 정하는 방식이 바뀌면 올림
+VER = 3  # 방학 기간을 정하는 방식이 바뀌면 올림 (3: 중간에 등교하는 방학을 구간으로 나눔)
 
 
 def valid(s):
-    """예전 방식으로 받은 학교 중 방학 기간이 이상한 곳(제철 밖, 열흘 미만)은 다시 받음"""
-    if s.get("v") == VER:
-        return True
-    for key in ("s", "w"):
-        v = s.get(key)
-        if v:
-            lo, hi = window(key, AY)
-            if not (lo <= v[0] <= v[1] <= hi) or days_between(v[0], v[1]) < 9:
-                return False
-    return True
+    """예전 방식으로 받은 학교는 다시 받음"""
+    return s.get("v") == VER
 
 
 def periods(events, ay):
-    """학사일정 -> {'s': [시작, 끝], 'w': [시작, 끝]} (날짜는 'YYYYMMDD')"""
+    """학사일정 -> {'s': [시작, 끝], 'sp': [[시작, 끝], ...], 'w': ..., 'wp': ...} (날짜는 'YYYYMMDD')
+    s·w는 첫 구간 시작 ~ 마지막 구간 끝. sp·wp는 중간에 등교하는 날이 있어 구간이 둘 이상일 때만 넣음"""
     out = {}
+    # 주말 말고도 학교에 안 가는 날(공휴일·재량휴업일 등)
+    off = {e["AA_YMD"] for e in events if (e.get("SBTR_DD_SC_NM") or "") == "휴업일"}
+    words = {"s": ("여름방학",), "w": ("겨울방학", "봄방학", "학년말방학")}
     for key, word in (("s", "여름"), ("w", "겨울")):
         lo, hi = window(key, ay)
-        days = longest_run(sorted({e["AA_YMD"] for e in events
-                                   if lo <= e["AA_YMD"] <= hi
-                                   and word + "방학" in e["EVENT_NM"].replace(" ", "")
-                                   and "방학식" not in e["EVENT_NM"]}))
-        start = days[0] if days else None
-        end = days[-1] if days else None
-        if not days:
+        days = sorted({e["AA_YMD"] for e in events
+                       if lo <= e["AA_YMD"] <= hi
+                       and any(w in e["EVENT_NM"].replace(" ", "") for w in words[key])
+                       and "방학식" not in e["EVENT_NM"]})
+        parts = split_runs(days, off)
+        if len(parts) > 1:  # 하루이틀짜리 조각(잘못 적힌 일정)은 버림
+            parts = [p for p in parts if days_between(p[0], p[1]) >= 2] or parts[:1]
+        if not parts:
             # 날마다 적지 않은 학교: 방학식 다음 날 ~ 개학식 전날
             cer = sorted(e["AA_YMD"] for e in events if word + "방학식" in e["EVENT_NM"].replace(" ", ""))
             if cer:
-                d0 = dt.datetime.strptime(cer[0], "%Y%m%d").date()
+                d0 = to_date(cer[0])
                 op = sorted(e["AA_YMD"] for e in events if "개학" in e["EVENT_NM"] and e["AA_YMD"] > cer[0])
                 if op:
-                    d1 = dt.datetime.strptime(op[0], "%Y%m%d").date()
+                    d1 = to_date(op[0])
                     if 3 <= (d1 - d0).days <= 80:
-                        start = (d0 + dt.timedelta(days=1)).strftime("%Y%m%d")
-                        end = (d1 - dt.timedelta(days=1)).strftime("%Y%m%d")
-        if start and end and days_between(start, end) < 10:
+                        parts = [[(d0 + dt.timedelta(days=1)).strftime("%Y%m%d"),
+                                  (d1 - dt.timedelta(days=1)).strftime("%Y%m%d")]]
+        if len(parts) == 1 and days_between(*parts[0]) < 10:
             # 첫날만 적은 학교: 개학(식) 전날까지로 늘림
+            start = parts[0][0]
             op = sorted(e["AA_YMD"] for e in events if "개학" in e["EVENT_NM"] and e["AA_YMD"] > start)
             if op and 10 <= days_between(start, op[0]) <= 80:
-                end = (dt.datetime.strptime(op[0], "%Y%m%d").date() - dt.timedelta(days=1)).strftime("%Y%m%d")
-        if start and end:
-            out[key] = [start, end]
+                parts[0][1] = (to_date(op[0]) - dt.timedelta(days=1)).strftime("%Y%m%d")
+        if parts:
+            out[key] = [parts[0][0], parts[-1][1]]
+            if len(parts) > 1:
+                out[key + "p"] = parts
     return out
 
 
@@ -245,7 +251,8 @@ def main():
                     "code": code, "office": of, "name": r["SCHUL_NM"], "kind": k,
                     "sgg": locate(r.get("ORG_RDNMA"), r.get("ORG_RDNDA")),
                     "addr": " ".join((r.get("ORG_RDNMA") or "").split()[:3]),
-                    "s": p.get("s"), "w": p.get("w"), "fetched": p.get("fetched"), "v": p.get("v"),
+                    "s": p.get("s"), "w": p.get("w"), "sp": p.get("sp"), "wp": p.get("wp"),
+                    "fetched": p.get("fetched"), "v": p.get("v"),
                 }
     if errors and not schools:
         return 2
@@ -284,7 +291,8 @@ def main():
             continue
         fails = 0
         p = periods(ev, AY)
-        s["s"], s["w"], s["fetched"], s["v"] = p.get("s"), p.get("w"), TODAY.isoformat(), VER
+        s["s"], s["w"], s["sp"], s["wp"] = p.get("s"), p.get("w"), p.get("sp"), p.get("wp")
+        s["fetched"], s["v"] = TODAY.isoformat(), VER
         done += 1
         if done % 500 == 0:
             print(f"  {done}곳 받음", flush=True)
@@ -292,6 +300,7 @@ def main():
         print("  !", stop)
 
     lst = sorted(schools.values(), key=lambda s: (s["sgg"] or "", s["kind"], s["name"]))
+    lst = [{k: v for k, v in s.items() if v is not None or k not in ("sp", "wp")} for s in lst]
     have = [s for s in lst if s["fetched"]]
     out = {
         "updated_at": dt.datetime.now(KST).isoformat(timespec="minutes"),
@@ -300,6 +309,7 @@ def main():
         "counts": {
             "schools": len(lst), "fetched": len(have),
             "summer": sum(1 for s in have if s["s"]), "winter": sum(1 for s in have if s["w"]),
+            "split": sum(1 for s in have if s.get("sp") or s.get("wp")),
         },
         "schools": lst,
     }

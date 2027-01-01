@@ -679,24 +679,28 @@ const shortDay=d=>{const t=new Date(Math.round(d)*864e5);return`${t.getUTCMonth(
 const median=a=>{const v=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y);if(!v.length)return null;const k=v.length>>1;return v.length%2?v[k]:(v[k-1]+v[k])/2};
 const SMETRICS=[
   {id:'s_start',name:'여름방학 시작일',season:'s',kind:'seq',fmt:fmtDay,sfmt:shortDay,get:x=>x.s&&x.s[0],note:'방학 첫날(방학식 다음 날)이에요. 진할수록 늦게 시작해요.'},
-  {id:'s_len',name:'여름방학 일수',season:'s',kind:'seq',fmt:v=>v==null?'–':Math.round(v)+'일',sfmt:v=>Math.round(v)+'일',get:x=>x.s&&x.s[1]-x.s[0]+1,note:'방학 첫날부터 개학 전날까지, 주말을 포함한 날수예요.'},
+  {id:'s_len',name:'여름방학 일수',season:'s',kind:'seq',fmt:v=>v==null?'–':Math.round(v)+'일',sfmt:v=>Math.round(v)+'일',get:x=>vacDays(x,'s'),note:'방학 첫날부터 개학 전날까지, 주말을 포함한 날수예요. 중간에 등교하는 날이 있으면 그 날은 빼요.'},
   {id:'w_start',name:'겨울방학 시작일',season:'w',kind:'seq',fmt:fmtDay,sfmt:shortDay,get:x=>x.w&&x.w[0],note:'방학 첫날(방학식 다음 날)이에요. 진할수록 늦게 시작해요.'},
-  {id:'w_len',name:'겨울방학 일수',season:'w',kind:'seq',fmt:v=>v==null?'–':Math.round(v)+'일',sfmt:v=>Math.round(v)+'일',get:x=>x.w&&x.w[1]-x.w[0]+1,note:'방학 첫날부터 개학 전날까지, 주말을 포함한 날수예요. 2월에 잠깐 개학하는 학교는 첫 방학만 세요.'},
+  {id:'w_len',name:'겨울방학 일수',season:'w',kind:'seq',fmt:v=>v==null?'–':Math.round(v)+'일',sfmt:v=>Math.round(v)+'일',get:x=>vacDays(x,'w'),note:'방학 첫날부터 개학 전날까지, 주말을 포함한 날수예요. 2월에 잠깐 등교했다가 봄방학을 하는 학교는 등교한 날을 빼고 더해요.'},
   {id:'on',name:'그날 방학 중인 학교',short:'방학 중',kind:'seq',edges:[1,10,25,50,75,90],fmt:v=>fmtPct(v,0),sfmt:v=>v.toFixed(0)+'%',note:'고른 날짜에 방학 중인 학교의 비율이에요(그 방학 자료가 있는 학교 기준).'},
 ];
+// 방학 구간: 중간에 등교하는 학교는 sp·wp에 구간이 여럿 (없으면 s·w 한 구간)
+const vacParts=(x,se)=>x[se+'p']||(x[se]?[x[se]]:null);
+const vacDays=(x,se)=>{const p=vacParts(x,se);return p?p.reduce((a,q)=>a+q[1]-q[0]+1,0):null};
+const onVac=(x,se,d)=>{const p=vacParts(x,se);return!!p&&p.some(q=>q[0]<=d&&d<=q[1])};
 function seasonRange(se){const y=SCH.ay;return se==='s'?[dn(`${y}0701`),dn(`${y}0905`)]:[dn(`${y}1210`),dn(`${y+1}0310`)]}
 function seasonOf(d){const[s0,s1]=seasonRange('s');return d>=s0&&d<=s1?'s':'w'}
 async function loadSchool(){
   if(SCH)return SCH;
   const idx=await getJSON('data/school/index.json');
   const d=await getJSON(`data/school/vac_${idx.latest}.json`);
-  d.by={};for(const x of d.schools){if(x.s)x.s=[dn(x.s[0]),dn(x.s[1])];if(x.w)x.w=[dn(x.w[0]),dn(x.w[1])];if(!x.sgg)continue;(d.by[x.sgg]=d.by[x.sgg]||[]).push(x)}
+  d.by={};for(const x of d.schools){if(x.s)x.s=[dn(x.s[0]),dn(x.s[1])];if(x.w)x.w=[dn(x.w[0]),dn(x.w[1])];for(const k of ['sp','wp'])if(x[k])x[k]=x[k].map(q=>[dn(q[0]),dn(q[1])]);if(!x.sgg)continue;(d.by[x.sgg]=d.by[x.sgg]||[]).push(x)}
   d.hasH=d.schools.some(x=>x.kind==='h');if(!d.hasH&&state.skind==='h')state.skind='e';SCH=d;
   if(!state.sdate){const t=Math.floor(Date.now()/864e5),[a,b]=seasonRange('s'),[c,e]=seasonRange('w');state.sdate=dnISO(t>=a&&t<=b||t>=c&&t<=e?t:dn(`${d.ay}0725`))}
   return d;
 }
 function schoolsIn(codes){const out=[];for(const c of codes)for(const x of SCH.by[c]||[])if(x.kind===state.skind)out.push(x);return out}
-function onRate(list,d){const se=seasonOf(d),h=list.filter(x=>x[se]);if(!h.length)return null;return h.filter(x=>x[se][0]<=d&&d<=x[se][1]).length/h.length*100}
+function onRate(list,d){const se=seasonOf(d),h=list.filter(x=>x[se]);if(!h.length)return null;return h.filter(x=>onVac(x,se,d)).length/h.length*100}
 function schoolValue(codes,mm){
   const m=mm||metric(),list=schoolsIn(codes);
   if(m.id==='on')return onRate(list,dn(state.sdate.replace(/-/g,'')));
@@ -706,11 +710,11 @@ function schoolValue(codes,mm){
 function youthOf(codes){const mi=monthIdx[POP.ages_month||POP.latest]??POP.months.length-1,r=codes.length===1?rowAt(codes[0],mi):sumRows(codes,mi);return r&&r[3]!=null?r[3]:null}
 function seasonSummary(list,se){
   const h=list.filter(x=>x[se]);if(!h.length)return null;
-  const len=h.map(x=>x[se][1]-x[se][0]+1).sort((a,b)=>a-b);
+  const len=h.map(x=>vacDays(x,se)).sort((a,b)=>a-b);
   // 학교가 많으면 일정을 덜 적은 학교에 휘둘리지 않게 가운데 90%의 범위
   const q=p=>len[Math.min(len.length-1,Math.floor(p*len.length))],wide=len.length>=20;
   return{n:h.length,start:median(h.map(x=>x[se][0])),end:median(h.map(x=>x[se][1])),len:median(len),lo:wide?q(.05):len[0],hi:wide?q(.95):len[len.length-1],rl:wide?'대부분':'학교마다',
-    s0:Math.min(...h.map(x=>x[se][0])),s1:Math.max(...h.map(x=>x[se][0]))};
+    s0:Math.min(...h.map(x=>x[se][0])),s1:Math.max(...h.map(x=>x[se][0])),split:h.filter(x=>x[se+'p']).length};
 }
 function schoolScopeCodes(){return state.sel?[state.sel]:GEO.regions.filter(r=>!state.sido||r.sido===state.sido).map(r=>r.code)}
 function renderSchoolTiles(){
@@ -731,6 +735,7 @@ function renderSchoolDetail(){
   const per=x=>x?`${fmtDay(x.start)} ~ ${fmtDay(x.end)}`:'–',len=x=>x?`${Math.round(x.len)}일 (${x.rl} ${x.lo}~${x.hi}일)`:'–';
   const rows=[['여름방학',per(S)],['여름방학 일수',len(S)],['시작이 가장 이른·늦은 학교',S?`${fmtDay(S.s0)} / ${fmtDay(S.s1)}`:'–'],
     ['겨울방학',per(W)],['겨울방학 일수',len(W)],['자료 있는 학교',`여름 ${S?S.n:0}곳 · 겨울 ${W?W.n:0}곳`]];
+  if(S&&S.split||W&&W.split)rows.push(['중간에 등교하는 학교',`여름 ${S?S.split:0}곳 · 겨울 ${W?W.split:0}곳`]);
   const a0=youthOf(codes);if(a0!=null)rows.push(['0~19세 인구',`${fmtInt(a0)}명`],[`${KIND_NM[state.skind]} 1곳당 0~19세`,list.length?`${fmtInt(a0/list.length)}명`:'–']);
   $('#kv').innerHTML=`<table><tbody>${rows.map(r=>`<tr style="cursor:default"><td>${r[0]}</td><td style="text-align:right;font-weight:600">${r[1]}</td></tr>`).join('')}</tbody></table><p class="note">날짜는 학교들의 가운데 값이에요.${youthOf(codes)!=null?` 0~19세 인구는 ${ymLabel(POP.ages_month||POP.latest)} 주민등록 기준이고, 연령이 10세 단위라 초·중·고가 같은 값이에요.`:''}</p>`;
   // 학교 목록
@@ -740,7 +745,7 @@ function renderSchoolDetail(){
   else{
     $('#pyrSub').textContent=`${KIND_NM[state.skind]} ${list.length}곳 · 여름방학 시작이 빠른 순`;
     const sorted=list.slice().sort((a,b)=>(a.s?a.s[0]:1e9)-(b.s?b.s[0]:1e9)||a.name.localeCompare(b.name,'ko'));
-    const cell=(x,se)=>x[se]?`<span class="${x[se][0]<=d&&d<=x[se][1]?'onv':''}">${shortDay(x[se][0])}~${shortDay(x[se][1])}</span> <span class="note">${x[se][1]-x[se][0]+1}일</span>`:'<span class="note">–</span>';
+    const cell=(x,se)=>x[se]?vacParts(x,se).map(q=>`<span class="${q[0]<=d&&d<=q[1]?'onv':''}">${shortDay(q[0])}~${shortDay(q[1])}</span>`).join(', ')+` <span class="note">${vacDays(x,se)}일</span>`:'<span class="note">–</span>';
     $('#pyr').innerHTML=`<div class="slist"><table><thead><tr><th>학교</th><th>여름방학</th><th>겨울방학</th></tr></thead><tbody>${sorted.map(x=>`<tr style="cursor:default"><td>${x.name.replace(/(초등학교|중학교|고등학교)$/,m=>m[0])}</td><td>${cell(x,'s')}</td><td>${cell(x,'w')}</td></tr>`).join('')}</tbody></table></div><p class="note">파란 글씨는 ${fmtDay(d)}에 방학 중이에요. 학교가 학사일정을 올리지 않았으면 –로 나와요.</p>`;
   }
   renderSchoolCurve(list);
@@ -807,9 +812,10 @@ function renderSchoolGantt(ser){
       if(!S){sub.textContent='자료 없음';return}
       sub.textContent=`${shortDay(S.start)}~${shortDay(S.end)} · ${Math.round(S.len)}일`;
       const st=r.list.filter(q=>q[se]).map(q=>q[se][0]).sort((p,q)=>p-q),q1=st[Math.floor(st.length*.25)],q3=st[Math.floor(st.length*.75)];
-      const s0=Math.max(a,S.start),s1=Math.min(b,S.end);
       if(q3>q1)el('rect',{x:x(q1),y:cy-7,width:x(q3)-x(q1),height:14,rx:4,fill:r.color,opacity:.25},svg);
-      el('rect',{x:x(s0),y:cy-4,width:Math.max(2,x(s1)-x(s0)),height:8,rx:4,fill:r.color},svg);
+      // 진한 막대: 학교 절반 이상이 방학인 날 (중간에 등교하는 기간은 끊겨 보임)
+      let run=null;const bars=[];for(let d=a;d<=b+1;d++){const on=d<=b&&onRate(r.list,d)>=50;if(on&&run==null)run=d;if(!on&&run!=null){bars.push([run,d-1]);run=null}}
+      for(const[p0,p1]of bars)el('rect',{x:x(p0),y:cy-4,width:Math.max(2,x(p1+1)-x(p0)),height:8,rx:4,fill:r.color},svg);
       const hit=el('rect',{x:0,y:y0,width:W,height:rh,fill:'transparent'},svg);
       hit.addEventListener('pointermove',e=>{const tip=$('#tip');tip.innerHTML=`<b>${r.name}</b> · ${se==='s'?'여름':'겨울'}방학<br>가운데 값 <b>${fmtDay(S.start)} ~ ${fmtDay(S.end)}</b> (${Math.round(S.len)}일)<br><span class="k">학교 절반이 시작하는 기간</span> ${shortDay(q1)}~${shortDay(q3)}<br><span class="k">학교</span> ${fmtInt(S.n)}곳`;
         tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=(e.clientY+14)+'px'});
@@ -817,7 +823,7 @@ function renderSchoolGantt(ser){
     });
     box.appendChild(svg);
   }
-  const n=document.createElement('p');n.className='note';n.textContent='진한 막대는 학교들의 가운데 값 방학 기간, 옅은 띠는 학교 절반이 방학을 시작하는 기간이에요.'+(ser.length>1?'':' 시군구를 고른 뒤 "비교에 추가"로 지역을 더할 수 있어요.');box.appendChild(n);
+  const n=document.createElement('p');n.className='note';n.textContent='진한 막대는 학교 절반 이상이 방학인 날이라, 2월에 잠깐 등교하는 지역은 막대가 끊겨 보여요. 옅은 띠는 학교 절반이 방학을 시작하는 기간이에요.'+(ser.length>1?'':' 시군구를 고른 뒤 "비교에 추가"로 지역을 더할 수 있어요.');box.appendChild(n);
 }
 function renderSchoolTable(vals){
   const m=metric(),q=state.q.trim(),d=dn(state.sdate.replace(/-/g,''));
