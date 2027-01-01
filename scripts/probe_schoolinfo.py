@@ -1,8 +1,11 @@
 """학교알리미 OpenAPI 모양 확인용 (키 값은 출력하지 않음)"""
 import json, os, re, urllib.request, urllib.parse, html
 
-KEY = os.environ.get("SCHOOLINFO_KEY", "").strip()
-print("key length", len(KEY))
+NAMES = ["SCHOOLINFO_KEY", "SCHOOL_INFO_KEY", "SCHOOLINFO_API_KEY", "SCHOOL_ALIMI_KEY", "ALIMI_KEY", "SCHOOLINFO",
+         "SCHOOL_KEY", "SCHOOLALIMI_KEY", "SCHOOLINFO_API", "ALIMI_API_KEY"]
+for n in NAMES:
+    print("secret", n, "length", len(os.environ.get(n, "").strip()))
+KEY = next((os.environ[n].strip() for n in NAMES if os.environ.get(n, "").strip()), "")
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
@@ -19,7 +22,7 @@ def get(url, timeout=40):
 
 
 # 1) API 목록 페이지에서 apiType 설명 찾기
-for page in ["https://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do"]:
+for page in ["http://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do", "https://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do"]:
     try:
         t = get(page)
         txt = html.unescape(re.sub(r"<[^>]+>", " ", t))
@@ -36,7 +39,7 @@ for page in ["https://www.schoolinfo.go.kr/ng/go/pnnggo_a01_l0.do"]:
 
 # 2) apiType 값을 차례로 시험 (경주시 초등학교)
 base = "https://www.schoolinfo.go.kr/openApi.do"
-for scheme in ("https", "http"):
+for scheme in ("http", "https"):
     for code in ["0", "1"] + [f"{i:02d}" for i in range(0, 100)]:
         q = {"apiKey": KEY, "apiType": code, "sidoCode": "47", "sggCode": "47130", "schulKndCode": "02"}
         url = base.replace("https", scheme) + "?" + urllib.parse.urlencode(q)
@@ -44,8 +47,6 @@ for scheme in ("https", "http"):
             t = get(url, 30)
         except Exception as e:
             print(scheme, code, "ERR", str(e)[:80])
-            if code == "0":
-                break
             continue
         try:
             d = json.loads(t)
