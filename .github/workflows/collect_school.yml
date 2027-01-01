@@ -13,6 +13,16 @@ jobs:
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
+      - name: 나이스 주소 확인
+        # 2027-01-01부터 나이스 DNS가 자주 SERVFAIL을 냄: 주소를 못 찾으면 공개 DNS에서 찾은 주소를 씀
+        # (HTTPS 인증서는 그대로 open.neis.go.kr 이름으로 확인하므로 다른 서버로 가지 않음)
+        run: |
+          if getent hosts open.neis.go.kr >/dev/null; then echo "DNS 정상"; else
+            ip=$(dig +short open.neis.go.kr @1.1.1.1 | grep -E '^[0-9.]+$' | head -1)
+            ip=${ip:-210.102.102.216}
+            echo "$ip open.neis.go.kr" | sudo tee -a /etc/hosts
+          fi
+          curl -sS -m 20 -o /dev/null -w "나이스 응답 %{http_code}\n" https://open.neis.go.kr/ || true
       - name: 학사일정 받기
         id: collect
         continue-on-error: true
