@@ -1,4 +1,4 @@
-"""초등학교·중학교 방학 기간 수집 (나이스 교육정보 개방 포털) -> data/school/vac_{학년도}.json
+"""초등학교·중학교·고등학교 방학 기간 수집 (나이스 교육정보 개방 포털) -> data/school/vac_{학년도}.json
 
 1) 교육청마다 학교 목록(schoolInfo)을 받아 주소로 시군구를 정함
 2) 학교마다 그 학년도(3월~다음 해 2월) 학사일정(SchoolSchedule)을 받아
@@ -33,7 +33,7 @@ OUT = os.path.join(DIR, f"vac_{AY}.json")
 
 OFFICES = ["B10", "C10", "D10", "E10", "F10", "G10", "H10", "I10", "J10", "K10",
            "M10", "N10", "P10", "Q10", "R10", "S10", "T10"]
-KINDS = {"초등학교": "e", "중학교": "m"}
+KINDS = {"초등학교": "e", "중학교": "m", "고등학교": "h"}
 # 주소 첫 낱말 -> 지금 시도 코드
 SIDO_BY_NAME = [("서울", "11"), ("부산", "26"), ("대구", "27"), ("인천", "28"), ("광주", "12"),
                 ("대전", "30"), ("울산", "31"), ("세종", "36"), ("경기", "41"), ("충청북", "43"),
@@ -252,7 +252,7 @@ def main():
             schools[code] = p
     nolook = [s for s in schools.values() if not s["sgg"]]
     print(f"학교 {len(schools)}곳 (초 {sum(s['kind'] == 'e' for s in schools.values())}, "
-          f"중 {sum(s['kind'] == 'm' for s in schools.values())}), 시군구를 못 정한 곳 {len(nolook)}곳",
+          f"중 {sum(s['kind'] == 'm' for s in schools.values())}, 고 {sum(s['kind'] == 'h' for s in schools.values())}), 시군구를 못 정한 곳 {len(nolook)}곳",
           [s["addr"] for s in nolook[:15]])
 
     # 2) 학사일정: 안 받았거나 오래된 학교부터

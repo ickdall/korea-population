@@ -88,7 +88,67 @@ def parent_of(name, c5, sgg_dongs, code=None):
     return None
 
 
+def estimate(out, dongs, pop):
+    """동이 둘로 나뉘기 전 달: 예전 동 자료는 지금 경계에 없어서 새 동들이 비어 보임.
+    그 달 시군구 인구 - 있는 동 합계(= 예전 동 인구)를, 새 동들이 처음 함께 나온 달의 비율로 나눠 추정함.
+    -> out["est"] = {동코드: {달: [tot, male, feml, hh]}} (series는 그대로 둠)"""
+    pidx = {m: i for i, m in enumerate(pop["months"])}
+    ms, ser = out["months"], out["series"]
+    by_sgg = {}
+    for d in dongs:
+        if d["code"] in ser:
+            by_sgg.setdefault(d["sgg"], []).append(d["code"])
+    est = {}
+    for sgg, codes in by_sgg.items():
+        rows = pop["series"].get(sgg)
+        if not rows:
+            continue
+        for i, m in enumerate(ms):
+            miss = [c for c in codes if not ser[c][i]]
+            r = rows[pidx[m]] if m in pidx else None
+            if not miss or not r:
+                continue
+            tot = [r[0], r[1], r[2], r[5]]  # population.json: tot, male, feml, ..., hh
+            have = [sum(ser[c][i][k] for c in codes if ser[c][i]) for k in range(4)]
+            diff = [t - h if t is not None else None for t, h in zip(tot, have)]
+            if not diff[0] or diff[0] <= 0:
+                continue
+            # 없는 동들이 모두 처음 함께 나온 달의 값을 비율로
+            j = next((j for j in range(i + 1, len(ms)) if all(ser[c][j] for c in miss)), None)
+            if j is None:
+                continue
+            w = {c: ser[c][j] for c in miss}
+            wsum = [sum(w[c][k] for c in miss) for k in range(4)]
+            if not (0.6 <= diff[0] / wsum[0] <= 1.4):  # 합이 안 어울리면(다른 까닭의 차이) 추정하지 않음
+                continue
+            for c in miss:
+                est.setdefault(c, {})[m] = [round(diff[k] * w[c][k] / wsum[k]) if diff[k] is not None and wsum[k] else None
+                                            for k in range(4)]
+    if est:
+        out["est"] = est
+    return out
+
+
+def estimate_only():
+    """API 없이 저장된 파일에 추정만 다시 넣음"""
+    dgeo, _ = load_dong_geo()
+    pop = json.load(open(C.OUT, encoding="utf-8"))
+    for sd, g in dgeo.items():
+        p = os.path.join(DIR, f"pop_{sd}.json")
+        if not os.path.exists(p):
+            continue
+        o = json.load(open(p, encoding="utf-8"))
+        o.pop("est", None)
+        o = estimate(o, g["dongs"], pop)
+        n = sum(len(v) for v in o.get("est", {}).values())
+        if n:
+            print(sd, "추정", len(o["est"]), "곳", n, "건")
+        open(p, "w", encoding="utf-8").write(json.dumps(o, ensure_ascii=False, separators=(",", ":")))
+
+
 def main():
+    if "--estimate-only" in sys.argv:
+        return estimate_only() or 0
     if not C.KEY:
         print("DATA_GO_KR_KEY가 없어요.", file=sys.stderr)
         return 1
@@ -286,6 +346,7 @@ def main():
             "unassigned": {f"{m[:4]}-{m[4:]}": unassigned[sd][m] for m in ms if unassigned[sd].get(m)},
             "series": {c: [store[sd][m].get(c) for m in ms] for c in codes},
         }
+        out = estimate(out, dgeo[sd]["dongs"], pop)
         text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
         p = os.path.join(DIR, f"pop_{sd}.json")
         if os.path.exists(p) and open(p, encoding="utf-8").read() == text:
