@@ -1,0 +1,43 @@
+name: 아파트 단지 수집
+on:
+  schedule:
+    - cron: "41 19 3 * *"   # 매달 4일 04:41 (한국 시간)
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write   # 시간 제한으로 멈추면 이어서 받도록 다시 실행
+concurrency: collect-apt
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: 단지 정보 받기
+        id: collect
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          TIME_LIMIT_MIN: "75"
+        run: |
+          set +e
+          python3 -u scripts/collect_apt.py
+          rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          [ $rc -eq 0 ] || [ $rc -eq 3 ]
+      - name: 저장
+        run: |
+          if [ -z "$(git status --porcelain -- data/apt/)" ]; then echo "바뀐 데이터 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/apt/
+          git commit -m "data: 아파트 단지 갱신"
+          for i in 1 2 3; do { git pull --rebase -q -X theirs || { git rebase --abort; false; }; } && git push -q && break; sleep 10; done
+      - name: 남은 단지 이어 받기
+        if: steps.collect.outputs.rc == '3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run collect_apt.yml --ref master -R "$GITHUB_REPOSITORY"
+      - name: 수집 오류 확인
+        if: steps.collect.outcome == 'failure'
+        run: echo "일부 자료를 받지 못했어요. 다음 실행에서 이어 받아요." && exit 1
